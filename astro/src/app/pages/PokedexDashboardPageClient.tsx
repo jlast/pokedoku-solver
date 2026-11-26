@@ -866,7 +866,7 @@ export function PokedexDashboardPageClient() {
           </section>
         </div>
 
-        <aside className="space-y-4 lg:pt-2">
+        <aside className="contents lg:block lg:space-y-4 lg:pt-2">
           <section className="rounded-2xl bg-amber-50 p-5 shadow-sm [html[data-theme='dark']_&]:bg-amber-900/28">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -898,20 +898,20 @@ export function PokedexDashboardPageClient() {
             </div>
           </section>
 
-          <section className="rounded-2xl bg-[var(--bg)] p-5 shadow-sm">
-            <p className="m-0 text-xs font-semibold tracking-wide text-[var(--text)] uppercase">
+          <section className="order-first rounded-2xl bg-[var(--bg)] p-3 shadow-sm lg:order-none lg:p-5">
+            <p className="m-0 hidden text-xs font-semibold tracking-wide text-[var(--text)] uppercase lg:block">
               Quick tools
             </p>
-            <h2 className="m-0 mt-2 text-xl font-semibold text-[var(--text-h)]">
+            <h2 className="m-0 text-xs font-semibold text-[var(--text-h)] lg:mt-2 lg:text-xl">
               Profile shortcuts
             </h2>
-            <p className="mb-0 mt-2 text-sm text-[var(--text)]">
+            <p className="mb-0 mt-2 hidden text-sm text-[var(--text)] lg:block">
               Jump into the most common profile and dex actions.
             </p>
-            <div className="mt-4 flex flex-col gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-1.5 lg:mt-4 lg:flex lg:flex-col lg:gap-2">
               <a
                 href={`${import.meta.env.BASE_URL}user/settings/`}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-4 text-sm font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)]"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-2 py-1 text-center text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)] lg:h-10 lg:px-4 lg:text-sm"
               >
 <svg
   xmlns="http://www.w3.org/2000/svg"
@@ -919,6 +919,8 @@ export function PokedexDashboardPageClient() {
   height="24"
   viewBox="0 0 512 512"
   fill="currentColor"
+  className="hidden lg:block"
+  aria-hidden="true"
 >
   <path d="m501,300.8v-91.7h-45.3c-5.3-22.4-14.3-43.3-26.4-62.1l32.9-32.7-64.9-64.6-33.4,33.3c-18.8-11.5-39.6-19.9-61.8-24.8v-47.2h-92.1v48.3c-22,5.4-42.6,14.4-61.1,26.4l-34.2-34-64.9,64.6 35.3,35.2c-2.8,4.6-5.3,9.2-7.7,14-7.5,14.3-13.2,30-17.1,45.7h-49.3v91.7h50.3c1.5,6 3.3,11.9 5.3,17.8 0.1,0.4 0.3,0.8 0.4,1.2 0,0.1 0.1,0.2 0.1,0.4 4.9,14.2 11.3,27.7 19.1,40.2l-35.5,35.3 64.9,64.6 35.1-34.9c18.3,11.5 38.6,20.2 60.2,25.4v48.1h91.1v-47.1c22.7-5 44-13.7 63.1-25.6l32.2,32 64.9-64.6-32.1-31.9c12-19.1 20.9-40.3 26-62.9h44.9zm-94.8,64 29.9,29.8-36.6,36.5-29.5-29.4c-24.7,18.9-54.4,31.7-86.7,36v42.4h-51.3v-42.7c-31.5-4.6-60.4-17.2-84.6-35.7l-31.6,31.5-36.6-36.5 32.4-31.3c-17.9-24-30-52.4-34.4-83.4h-45.3v-51.1h44l1.5-3.6c4.7-29.7 16.5-57.1 33.6-80.3l-32-31.9 36.6-36.5 31,31.9c24-18.5 52.8-31.2 84.1-36v-42.7h51.3v42.3c32,4.1 61.3,16.4 86,34.8l30.3-30.1 35.6,36.5-29.6,29.5c18.2,23.8 30.7,52.2 35.5,83.1h45.4v51.1h-44.7c-3.9,31.8-16.1,61.1-34.3,85.8z" />
   <path d="m257,143.4c-61.8,0-113.1,50-113.1,112.6s51.4,112.6 113.1,112.6 113.1-51.1 113.1-112.6-51.3-112.6-113.1-112.6zm0,204.3c-51.3,0-92.1-40.7-92.1-91.7 0-51.1 41.9-91.7 92.1-91.7s92.1,40.7 92.1,91.7c0.1,51.1-41.8,91.7-92.1,91.7z" />
@@ -927,11 +929,11 @@ export function PokedexDashboardPageClient() {
               </a>
               <a
                 href={`${import.meta.env.BASE_URL}user/settings/`}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-4 text-sm font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)]"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-2 py-1 text-center text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)] lg:h-10 lg:px-4 lg:text-sm"
               >
                 <svg
                   viewBox="0 0 24 24"
-                  className="h-4 w-4"
+                  className="hidden h-4 w-4 lg:block"
                   fill="none"
                   aria-hidden="true"
                 >
@@ -962,11 +964,11 @@ export function PokedexDashboardPageClient() {
               </a>
               <a
                 href={`${import.meta.env.BASE_URL}user/pokedex/`}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-4 text-sm font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)]"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--code-bg)] px-2 py-1 text-center text-xs font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)] lg:h-10 lg:px-4 lg:text-sm"
               >
                 <svg
                   viewBox="0 0 24 24"
-                  className="h-4 w-4"
+                  className="hidden h-4 w-4 lg:block"
                   fill="none"
                   aria-hidden="true"
                 >
