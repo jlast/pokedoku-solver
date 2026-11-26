@@ -34,6 +34,7 @@
     "package:settings-lambdas": "pnpm run package:settings-get-lambda && pnpm run package:settings-patch-lambda && pnpm run package:admin-bonus-puzzle-post-lambda",
     "generate:puzzle-stats:local": "tsx scripts/generate-puzzle-statistics.ts",
     "fetch-today-puzzle": "tsx scripts/fetch-today-puzzle.ts",
+    "sync:website-data": "tsx scripts/sync-website-data.ts",
     "lint": "eslint .",
     "preview": "pnpm --dir astro preview",
     "fetch-pokemon": "tsx scripts/fetch.ts",

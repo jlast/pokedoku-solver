@@ -1,8 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { getRemoteUserPuzzles } from "@pokedoku-helper/user-api-client";
+import { getRemoteUserDex, getRemoteUserPuzzles, type UserPuzzlePayload } from "@pokedoku-helper/user-api-client";
 import { trackEvent } from "../../../../lib/browser/analytics";
 import { formatDate } from "../../../../lib/shared/utils";
-import { getCategoryOptionSlug } from "@pokedoku-helper/shared-types";
+import { getCategoryOptionSlug, type Pokemon } from "@pokedoku-helper/shared-types";
 import { CategoryBadgeLink } from "../components/shared/CategoryBadgeLink";
 import { DateChip } from "../components/shared/DateChip";
 import { parseCategoryId } from "../components/puzzle-stats/categoryUtils";
@@ -12,6 +12,8 @@ import type { ArchivePuzzle } from "../../lib/puzzleArchive";
 import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl } from "../lib/pokedexSettings";
+import { countIncompletePuzzleFields, getRecentArchiveItems } from "../lib/historicPuzzles";
+import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
 const INITIAL_VISIBLE_COUNT = 24;
@@ -58,6 +60,11 @@ export function HistoricAnswersPageClient() {
   const [isArchiveLoading, setIsArchiveLoading] = useState(true);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const [savedPuzzleKeys, setSavedPuzzleKeys] = useState<Set<string>>(new Set());
+  const [savedPuzzles, setSavedPuzzles] = useState<UserPuzzlePayload[]>([]);
+  const [pokemon, setPokemon] = useState<Pokemon[]>([]);
+  const [ownedPokemonKeyIds, setOwnedPokemonKeyIds] = useState<Set<number>>(new Set());
+  const [hasUserDex, setHasUserDex] = useState(false);
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const deferredQuery = useDeferredValue(query);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -87,7 +94,7 @@ export function HistoricAnswersPageClient() {
         if (!active) return;
 
         const nextItems = Array.isArray(data.items) ? data.items : [];
-        setItems(nextItems);
+        setItems(getRecentArchiveItems(nextItems));
         setArchiveError(null);
       })
       .catch((error: unknown) => {
@@ -112,27 +119,50 @@ export function HistoricAnswersPageClient() {
       const apiBaseUrl = getApiBaseUrl();
       if (!token || !apiBaseUrl) return;
 
-      const savedPuzzles = await getRemoteUserPuzzles({ token, apiBaseUrl });
-      if (!active || !savedPuzzles) return;
+      const [savedPuzzles, userDex, pokemonResponse] = await Promise.all([
+        getRemoteUserPuzzles({ token, apiBaseUrl }),
+        getRemoteUserDex({ token, apiBaseUrl }),
+        fetch(`${import.meta.env.BASE_URL}data/pokemon.json`),
+      ]);
+      const pokemonData = pokemonResponse.ok ? await pokemonResponse.json() as Pokemon[] : [];
+      if (!active) return;
 
-      setSavedPuzzleKeys(new Set(savedPuzzles.filter((puzzle) => puzzle.answers.length > 0).map((puzzle) => puzzle.puzzleKey)));
-    })();
+      setPokemon(pokemonData);
+      if (userDex) {
+        setOwnedPokemonKeyIds(new Set(userDex.caughtPokemonKeyIds));
+        setHasUserDex(true);
+      }
+      if (savedPuzzles) {
+        setSavedPuzzles(savedPuzzles);
+        setSavedPuzzleKeys(new Set(savedPuzzles.filter((puzzle) => puzzle.answers.length > 0).map((puzzle) => puzzle.puzzleKey)));
+      }
+    })().catch(() => {});
 
     return () => {
       active = false;
     };
   }, [isLoggedIn]);
 
+  const incompleteFieldCounts = useMemo(() => {
+    if (!hasUserDex) return new Map<string, number>();
+    const savedByKey = new Map(savedPuzzles.map((puzzle) => [puzzle.puzzleKey, puzzle]));
+    return new Map(items.map((puzzle) => [
+      puzzle.slug,
+      countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
+    ]));
+  }, [hasUserDex, items, ownedPokemonKeyIds, pokemon, savedPuzzles]);
+
   const filteredItems = useMemo(() => {
     const normalizedQuery = deferredQuery.trim().toLowerCase();
 
     return items.filter((puzzle) => {
+      if (incompleteOnly && !incompleteFieldCounts.get(puzzle.slug)) return false;
       if (filter === "regular" && isBonusPuzzle(puzzle)) return false;
       if (filter === "bonus" && !isBonusPuzzle(puzzle)) return false;
       if (!normalizedQuery) return true;
       return getSearchText(puzzle).includes(normalizedQuery);
     });
-  }, [deferredQuery, filter, items]);
+  }, [deferredQuery, filter, incompleteFieldCounts, incompleteOnly, items]);
 
   const summary = useMemo(() => {
     const bonusCount = items.filter((item) => isBonusPuzzle(item)).length;
@@ -143,9 +173,9 @@ export function HistoricAnswersPageClient() {
     };
   }, [items]);
 
-  const hasActiveFilters = filter !== "all" || query.trim().length > 0;
+  const hasActiveFilters = incompleteOnly || filter !== "all" || query.trim().length > 0;
   const resultSummary = getResultSummary(filteredItems.length, items.length, hasActiveFilters);
-  const visibleItems = filteredItems.slice(0, visibleCount);
+  const visibleItems = incompleteOnly ? filteredItems : filteredItems.slice(0, visibleCount);
   const hasMoreItems = visibleItems.length < filteredItems.length;
 
   useEffect(() => {
@@ -183,7 +213,7 @@ export function HistoricAnswersPageClient() {
         </article>
       </section>
 
-      <SectionCard title="Browse the archive" subtitle="Search by date, category, or featured Pokemon." className="rounded-2xl p-3.5">
+      <SectionCard title="Browse the archive" subtitle="Last 30 days. Search by date, category, or featured Pokemon." className="rounded-2xl p-3.5">
         {archiveError ? <p className="mb-3 mt-0 text-sm text-red-600">{archiveError}</p> : null}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
@@ -198,6 +228,20 @@ export function HistoricAnswersPageClient() {
           </label>
 
           <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+            {isLoggedIn ? (
+              <button
+                type="button"
+                aria-pressed={incompleteOnly}
+                onClick={() => {
+                  setIncompleteOnly(!incompleteOnly);
+                  setVisibleCount(INITIAL_VISIBLE_COUNT);
+                  trackEvent('filter_update', { page_name: 'historic_answers', location: 'historic_answers', target: 'incomplete', enabled: !incompleteOnly });
+                }}
+                className={`rounded-xl border border-[var(--border)] px-3 py-2 text-sm ${incompleteOnly ? "bg-slate-700 text-white" : "bg-[var(--bg)] text-[var(--text)]"}`}
+              >
+                Incomplete
+              </button>
+            ) : null}
             <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
               {([
                 ["all", "All"],
@@ -225,7 +269,11 @@ export function HistoricAnswersPageClient() {
         </div>
       </SectionCard>
 
-      <section className="mt-4 grid gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+      {incompleteOnly ? (
+        <p className="mb-0 mt-4 text-sm text-[var(--text)]">All matching incomplete boards are shown below. Select a field to review and confirm a pick.</p>
+      ) : null}
+
+      <section className={`mt-4 grid items-start gap-2.5 ${incompleteOnly ? '2xl:grid-cols-2' : 'lg:grid-cols-2 2xl:grid-cols-3'}`}>
         {isArchiveLoading ? (
           <article className="rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-3.5 shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
             <p className="m-0 text-sm text-[var(--text)]">Loading historic boards...</p>
@@ -234,6 +282,20 @@ export function HistoricAnswersPageClient() {
 
         {visibleItems.map((puzzle) => {
           const hasSavedPuzzle = savedPuzzleKeys.has(puzzle.slug);
+          const incompleteFields = incompleteFieldCounts.get(puzzle.slug) ?? 0;
+
+          if (incompleteOnly) {
+            return (
+              <IncompletePuzzleBoardCard
+                key={puzzle.slug}
+                puzzle={puzzle}
+                incompleteFields={incompleteFields}
+                onPuzzleSaved={(savedPuzzle) => {
+                  setSavedPuzzles((current) => current.map((entry) => entry.puzzleKey === savedPuzzle.puzzleKey ? savedPuzzle : entry));
+                }}
+              />
+            );
+          }
 
           return (
           <article key={puzzle.slug} className={`rounded-[22px] border p-3.5 shadow-[0_10px_22px_rgba(15,23,42,0.05)] ${hasSavedPuzzle ? "border-emerald-300 bg-emerald-50 [html[data-theme='dark']_&]:border-emerald-500/70 [html[data-theme='dark']_&]:bg-emerald-950/20" : "border-[var(--border)] bg-[var(--bg)]"}`}>
@@ -242,11 +304,16 @@ export function HistoricAnswersPageClient() {
                 <DateChip date={formatDate(puzzle.date)} className="px-2.5 py-1 text-xs" />
                 <p className="m-0 mt-1.5 text-sm text-[var(--text)]">{getPuzzleLabel(puzzle)}</p>
               </div>
-              <div className="flex shrink-0 items-center gap-2 self-start">
+              <div className="flex flex-wrap items-center justify-end gap-2 self-start">
+                {incompleteFields > 0 ? (
+                  <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-h)]" title={`${incompleteFields} unconfirmed fields have new Pokémon available`}>
+                    Incomplete · {incompleteFields} {incompleteFields === 1 ? 'field' : 'fields'}
+                  </span>
+                ) : null}
                 {hasSavedPuzzle ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-200 px-2 py-0.5 text-[11px] font-bold uppercase leading-4 text-emerald-950 [html[data-theme='dark']_&]:border-emerald-500 [html[data-theme='dark']_&]:bg-emerald-900/40 [html[data-theme='dark']_&]:text-emerald-100">
                     <span aria-hidden="true">✓</span>
-                    <span>New entry</span>
+                    <span>Picks saved</span>
                   </span>
                 ) : null}
                 {isBonusPuzzle(puzzle) ? (

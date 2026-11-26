@@ -96,6 +96,7 @@ interface SuggestionsPanelProps {
   anchorElement?: HTMLElement | null;
   onClose?: () => void;
   onSelect: (pokemon: Pokemon) => void;
+  onConfirmPick?: (pokemon: Pokemon) => void;
   onMarkOwned?: (pokemon: Pokemon) => void;
   onMarkShiny?: (pokemon: Pokemon) => void;
 }
@@ -103,7 +104,7 @@ interface SuggestionsPanelProps {
 export function SuggestionsPanel({
   selectedCell,
   possiblePokemon,
-  currentPokemon = null,
+  currentPokemon: initialPokemon = null,
   rowConstraint = null,
   colConstraint = null,
   ownedPokemonKeyIds,
@@ -113,9 +114,12 @@ export function SuggestionsPanel({
   anchorElement: _anchorElement,
   onClose,
   onSelect,
+  onConfirmPick,
   onMarkOwned,
   onMarkShiny,
 }: SuggestionsPanelProps) {
+  const [pendingPokemon, setPendingPokemon] = useState<Pokemon | null>(null);
+  const currentPokemon = pendingPokemon ?? initialPokemon;
   const containerRef = useRef<HTMLDivElement>(null);
   const [daysSinceLastUsableByKeyId, setDaysSinceLastUsableByKeyId] = useState<Map<number, number | null>>(
     new Map(),
@@ -361,6 +365,25 @@ export function SuggestionsPanel({
         <div className={`min-h-0 pt-2.5 md:flex-1 md:overflow-y-auto md:pt-3 ${panelMode === 'options' ? 'flex-1 overflow-y-auto' : 'overflow-visible'}`}>
           {panelMode === 'actions' && currentPokemon ? (
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg)] md:rounded-xl">
+              {onConfirmPick ? (
+                <>
+                  <button
+                    type="button"
+                    className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-[var(--text-h)] transition hover:bg-[var(--accent-bg)]"
+                    onClick={() => {
+                      trackEvent('ui_click', { location: 'suggestions', source: 'button', target: 'confirm_pick', value: currentPokemon.name });
+                      onConfirmPick(currentPokemon);
+                    }}
+                  >
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[var(--text-h)]" aria-hidden="true">✓</span>
+                    <span className="flex flex-col">
+                      <span>Confirm pick</span>
+                      <span className="text-xs font-medium text-[var(--text)]">{currentPokemon.name}</span>
+                    </span>
+                  </button>
+                  <div className="mx-4 h-px bg-[var(--border)]" aria-hidden="true" />
+                </>
+              ) : null}
               <button
                 type="button"
                 className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-[var(--text-h)] transition hover:bg-[var(--accent-bg)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -436,7 +459,12 @@ export function SuggestionsPanel({
                     value: p.name,
                     pokemon_id: p.id,
                   });
-                  onSelect(p);
+                  if (onConfirmPick) {
+                    setPendingPokemon(p);
+                    setPanelMode('actions');
+                  } else {
+                    onSelect(p);
+                  }
                 }}
               >
                 {displaySprite ? (

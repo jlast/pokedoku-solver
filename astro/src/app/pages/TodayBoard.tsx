@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
-import { getRemoteUserPuzzle, putRemoteUserPuzzle, type UserDexPayload, type UserPuzzleAnswerPayload } from '@pokedoku-helper/user-api-client';
+import { getRemoteUserPuzzle, putRemoteUserPuzzle, type UserDexPayload, type UserPuzzleAnswerPayload, type UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { trackEvent } from '../../../../lib/browser/analytics';
 import { matchesConstraint, type Constraint } from '../../../../lib/shared/filters';
 import { getPuzzleArchiveSlug } from '../../lib/puzzleArchive';
@@ -75,10 +75,6 @@ function overlaySavedAnswers(cells: (Pokemon | null)[][], savedAnswerKeyIds: (nu
   );
 }
 
-function getSavedAnswerKeyIdsFromCells(cells: (Pokemon | null)[][]): (number | null)[][] {
-  return cells.map((row) => row.map((cell) => (cell ? getPokemonKeyId(cell) : null)));
-}
-
 export interface TodayPuzzle {
   date: string;
   type: string;
@@ -128,7 +124,12 @@ const TODAY_BOARD_RECOMMENDATION_FAQ = [
   },
 ] as const;
 
-export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: TodayPuzzle; showRecommendations?: boolean }) {
+export function TodayBoard({ puzzle, showRecommendations = true, compact = false, onPuzzleSaved }: {
+  puzzle: TodayPuzzle;
+  showRecommendations?: boolean;
+  compact?: boolean;
+  onPuzzleSaved?: (puzzle: UserPuzzlePayload) => void;
+}) {
   const isLoggedIn = typeof window !== 'undefined' && Boolean(getSessionUserProfile());
   const gridSize = puzzle.rowConstraints.length;
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
@@ -273,7 +274,9 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
     if (!token || !apiBaseUrl) return;
 
     const answers = toSavedAnswers(nextSavedAnswerKeyIds);
-    const completedAt = savedPuzzleCompletedAt ?? (countSavedAnswers(nextSavedAnswerKeyIds) === gridSize * gridSize ? new Date().toISOString() : null);
+    const completedAt = countSavedAnswers(nextSavedAnswerKeyIds) === gridSize * gridSize
+      ? savedPuzzleCompletedAt ?? new Date().toISOString()
+      : null;
     setPuzzleSaveStatus('saving');
 
     const savedPuzzle = await putRemoteUserPuzzle({
@@ -293,12 +296,7 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
 
     setSavedPuzzleCompletedAt(savedPuzzle.completedAt);
     setPuzzleSaveStatus('saved');
-  }
-
-  function saveCurrentGridPuzzleAnswers(cells: (Pokemon | null)[][]) {
-    const nextSavedAnswerKeyIds = getSavedAnswerKeyIdsFromCells(cells);
-    setSavedAnswerKeyIds(nextSavedAnswerKeyIds);
-    void savePuzzleAnswers(nextSavedAnswerKeyIds);
+    onPuzzleSaved?.(savedPuzzle);
   }
 
   const possiblePokemon = useMemo(() => {
@@ -460,7 +458,6 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
 
       setCaughtSet(mergedSet);
       setRemoteUserDex(nextPayload);
-      saveCurrentGridPuzzleAnswers(grid.cells);
       setUndoMarkOwnedState({
         previousUserDex: remoteUserDex,
         addedCount: ownedIds.filter((id) => !caughtSet.has(id)).length,
@@ -561,16 +558,6 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
       shiny: nextShinySet.has(pokemonKeyId),
     });
 
-    if (grid.selectedCell) {
-      const [row, col] = grid.selectedCell;
-      const nextSavedAnswerKeyIds = savedAnswerKeyIds.map((currentRow, currentRowIndex) =>
-        currentRowIndex === row
-          ? currentRow.map((currentValue, currentColIndex) => (currentColIndex === col ? pokemonKeyId : currentValue))
-          : currentRow,
-      );
-      setSavedAnswerKeyIds(nextSavedAnswerKeyIds);
-      void savePuzzleAnswers(nextSavedAnswerKeyIds);
-    }
   }
 
   async function markSelectedPokemonOwned(pokemon: Pokemon) {
@@ -696,12 +683,12 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
   const hasSavedAnswers = countSavedAnswers(savedAnswerKeyIds) > 0;
 
   if (loading) {
-    return <div className="min-h-screen p-5 text-center"><p>Loading Pokemon data...</p></div>;
+    return <div className={`${compact ? 'min-h-48' : 'min-h-screen'} p-5 text-center`}><p>Loading Pokemon data...</p></div>;
   }
 
   return (
       <div className="flex flex-col items-center">
-       {isLoggedIn ? (
+       {compact ? null : isLoggedIn ? (
          <PokedexFilterPanel
            showMissingOnly={showMissingOnly}
            onToggleMyPokedexFilter={() => {
@@ -775,7 +762,7 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
         </p>
       ) : null}
 
-      <div className="relative">
+      <div className={compact ? 'relative min-w-0 w-full' : 'relative'}>
         <Grid
           cells={grid.cells}
           rowConstraints={grid.rowConstraints}
@@ -829,11 +816,12 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
             setSelectedCellAnchorElement(null);
           }}
           onSelect={handlePokemonSelect}
+          onConfirmPick={handlePokemonSelect}
           onMarkOwned={isLoggedIn && remoteUserDex ? markSelectedPokemonOwned : redirectToLogin}
           onMarkShiny={isLoggedIn && remoteUserDex ? markSelectedPokemonShiny : redirectToLogin}
         />
       </div>
-      <div className="mt-2 mb-4 flex flex-wrap justify-center gap-2.5">
+      {!compact ? <div className="mt-2 mb-4 flex flex-wrap justify-center gap-2.5">
         <ActionButton onClick={clearCells} variant="destructiveGhost" disabled={!hasGridData}>
           Clear selected Pokemon
         </ActionButton>
@@ -855,9 +843,9 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
           </svg>
           Try another board
         </ActionLink>
-      </div>
+      </div> : null}
 
-      { isLoggedIn ? (<section className="mt-4 w-full max-w-[760px]" aria-labelledby="today-board-faq-heading">
+      { isLoggedIn && !compact ? (<section className="mt-4 w-full max-w-[760px]" aria-labelledby="today-board-faq-heading">
         <h2 id="today-board-faq-heading" className="mb-2 text-lg font-semibold tracking-tight text-[var(--text-h)]">
           Why these picks?
         </h2>
@@ -886,7 +874,7 @@ export function TodayBoard({ puzzle, showRecommendations = true }: { puzzle: Tod
         </div>
       </section>): null}
 
-      {showRecommendations ? (
+      {showRecommendations && !compact ? (
         <TodayBoardSuggestions
           textualSuggestions={textualSuggestions}
           spoilerModeEnabled={spoilerModeEnabled}

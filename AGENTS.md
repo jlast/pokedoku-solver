@@ -48,6 +48,8 @@ Astro-based website for Pokedoku suggestions, statistics, tools, and tips.
 - Dev: `pnpm dev` (from repo root) or `pnpm --dir astro dev`
 - Build: `pnpm build` (runs data fetch + Astro build)
 - Preview: `pnpm preview` or `pnpm --dir astro preview`
+- Refresh local website data from production: `pnpm sync:website-data` (Pokémon, archive, recent appearances, and today's puzzle). Run this when local runtime data is stale; the historic view only includes the last 30 Eastern calendar days.
+- For local login, use `http://localhost:4321` to match the Cognito callback configured in `astro/.env`. If auth is hidden, use `?auth=1` when query overrides are enabled.
 
 ## Auth and feature flags
 - Website auth uses AWS Cognito Hosted UI with Google federation.
