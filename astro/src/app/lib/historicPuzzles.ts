@@ -14,6 +14,10 @@ export function getRecentArchiveItems(items: ArchivePuzzle[], now = new Date()):
   return items.filter((puzzle) => puzzle.date >= firstDate && puzzle.date <= today);
 }
 
+export function getArchiveItemsForView(items: ArchivePuzzle[], incompleteOnly: boolean, now = new Date()): ArchivePuzzle[] {
+  return incompleteOnly ? getRecentArchiveItems(items, now) : items;
+}
+
 export function countIncompletePuzzleFields(
   puzzle: ArchivePuzzle,
   savedPuzzle: UserPuzzlePayload | undefined,

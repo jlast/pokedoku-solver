@@ -12,7 +12,7 @@ import type { ArchivePuzzle } from "../../lib/puzzleArchive";
 import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl } from "../lib/pokedexSettings";
-import { countIncompletePuzzleFields, getRecentArchiveItems } from "../lib/historicPuzzles";
+import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
@@ -64,7 +64,9 @@ export function HistoricAnswersPageClient() {
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
   const [ownedPokemonKeyIds, setOwnedPokemonKeyIds] = useState<Set<number>>(new Set());
   const [hasUserDex, setHasUserDex] = useState(false);
-  const [incompleteOnly, setIncompleteOnly] = useState(false);
+  const [incompleteOnly, setIncompleteOnly] = useState(() => (
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("incomplete") === "1"
+  ));
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const deferredQuery = useDeferredValue(query);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -94,7 +96,7 @@ export function HistoricAnswersPageClient() {
         if (!active) return;
 
         const nextItems = Array.isArray(data.items) ? data.items : [];
-        setItems(getRecentArchiveItems(nextItems));
+        setItems(nextItems);
         setArchiveError(null);
       })
       .catch((error: unknown) => {
@@ -146,7 +148,7 @@ export function HistoricAnswersPageClient() {
   const incompleteFieldCounts = useMemo(() => {
     if (!hasUserDex) return new Map<string, number>();
     const savedByKey = new Map(savedPuzzles.map((puzzle) => [puzzle.puzzleKey, puzzle]));
-    return new Map(items.map((puzzle) => [
+    return new Map(getRecentArchiveItems(items).map((puzzle) => [
       puzzle.slug,
       countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
     ]));
@@ -155,7 +157,7 @@ export function HistoricAnswersPageClient() {
   const filteredItems = useMemo(() => {
     const normalizedQuery = deferredQuery.trim().toLowerCase();
 
-    return items.filter((puzzle) => {
+    return getArchiveItemsForView(items, incompleteOnly).filter((puzzle) => {
       if (incompleteOnly && !incompleteFieldCounts.get(puzzle.slug)) return false;
       if (filter === "regular" && isBonusPuzzle(puzzle)) return false;
       if (filter === "bonus" && !isBonusPuzzle(puzzle)) return false;
@@ -213,7 +215,7 @@ export function HistoricAnswersPageClient() {
         </article>
       </section>
 
-      <SectionCard title="Browse the archive" subtitle="Last 30 days. Search by date, category, or featured Pokemon." className="rounded-2xl p-3.5">
+      <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Incomplete daily and bonus boards from the last 30 days." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
         {archiveError ? <p className="mb-3 mt-0 text-sm text-red-600">{archiveError}</p> : null}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
@@ -233,9 +235,14 @@ export function HistoricAnswersPageClient() {
                 type="button"
                 aria-pressed={incompleteOnly}
                 onClick={() => {
-                  setIncompleteOnly(!incompleteOnly);
+                  const nextValue = !incompleteOnly;
+                  setIncompleteOnly(nextValue);
+                  const url = new URL(window.location.href);
+                  if (nextValue) url.searchParams.set("incomplete", "1");
+                  else url.searchParams.delete("incomplete");
+                  window.history.replaceState(window.history.state, "", url);
                   setVisibleCount(INITIAL_VISIBLE_COUNT);
-                  trackEvent('filter_update', { page_name: 'historic_answers', location: 'historic_answers', target: 'incomplete', enabled: !incompleteOnly });
+                  trackEvent('filter_update', { page_name: 'historic_answers', location: 'historic_answers', target: 'incomplete', enabled: nextValue });
                 }}
                 className={`rounded-xl border border-[var(--border)] px-3 py-2 text-sm ${incompleteOnly ? "bg-slate-700 text-white" : "bg-[var(--bg)] text-[var(--text)]"}`}
               >

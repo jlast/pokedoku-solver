@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import type { ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, getRecentArchiveItems } from './historicPuzzles';
+import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems } from './historicPuzzles';
 
 const puzzle: ArchivePuzzle = {
   date: '2026-11-26', type: 'DAILY', slug: '2026-11-26',
@@ -28,6 +28,33 @@ describe('getRecentArchiveItems', () => {
       .toEqual(['2026-10-28', '2026-11-26']);
     expect(getRecentArchiveItems(items, new Date('2026-11-27T05:00:00Z')).map((item) => item.date))
       .toEqual(['2026-11-26', '2026-11-27']);
+  });
+});
+
+describe('getArchiveItemsForView', () => {
+  const oldDaily = { ...puzzle, date: '2026-09-12', slug: '2026-09-12' };
+  const oldBonus = { ...oldDaily, type: 'BONUS', bonus: true, slug: '2026-09-12-bonus' };
+  const recentBonus = { ...puzzle, type: 'BONUS', bonus: true, slug: `${puzzle.date}-bonus` };
+  const items = [puzzle, recentBonus, oldDaily, oldBonus];
+  const now = new Date('2026-11-26T12:00:00Z');
+
+  it('keeps older daily and bonus boards in the full archive', () => {
+    expect(getArchiveItemsForView(items, false, now)).toEqual(items);
+  });
+
+  it('limits only the incomplete overview to 30 days, retaining both boards on the same date', () => {
+    expect(getArchiveItemsForView(items, true, now)).toEqual([puzzle, recentBonus]);
+  });
+
+  it('does not cap the full archive at 30 boards', () => {
+    const archive = Array.from({ length: 60 }, (_, index) => ({ ...oldDaily, slug: `board-${index}` }));
+    expect(getArchiveItemsForView(archive, false, now)).toHaveLength(60);
+  });
+
+  it('detects an incomplete bonus board using its own saved picks', () => {
+    const savedByKey = new Map([[recentBonus.slug, { ...savedPuzzle, puzzleKey: recentBonus.slug }]]);
+    expect(countIncompletePuzzleFields(recentBonus, savedByKey.get(recentBonus.slug), pokemon, new Set())).toBe(1);
+    expect(countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, new Set())).toBe(0);
   });
 });
 

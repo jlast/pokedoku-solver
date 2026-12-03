@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import { ActionButton } from './shared/ActionButton';
+import { ActionLink } from './shared/ActionLink';
+import { trackEvent } from '../../../../lib/browser/analytics';
 
 interface PokedexFilterPanelProps {
   showMissingOnly: boolean;
@@ -157,6 +159,15 @@ export function PokedexFilterPanel({
           </ActionButton>
         </div>
       ) : null}
+      <div className="mt-3 flex justify-center">
+        <ActionLink
+          href={`${import.meta.env.BASE_URL}tools/historic-answers/?incomplete=1`}
+          variant="secondary"
+          onClick={() => trackEvent('ui_click', { location: 'pokedex_filters', source: 'link', target: 'all_incomplete_puzzles' })}
+        >
+          All Incomplete Puzzles
+        </ActionLink>
+      </div>
     </section>
   );
 }
