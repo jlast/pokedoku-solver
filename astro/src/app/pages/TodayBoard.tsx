@@ -564,6 +564,13 @@ export function TodayBoard({ puzzle, showRecommendations = true, compact = false
     await saveSelectedPokemonDexState(pokemon, { owned: !caughtSet.has(getPokemonKeyId(pokemon)) });
   }
 
+  function confirmPokemonPick(pokemon: Pokemon) {
+    handlePokemonSelect(pokemon);
+    if (isLoggedIn && !caughtSet.has(getPokemonKeyId(pokemon))) {
+      void saveSelectedPokemonDexState(pokemon, { owned: true });
+    }
+  }
+
   async function markSelectedPokemonShiny(pokemon: Pokemon) {
     await saveSelectedPokemonDexState(pokemon, { shiny: true });
   }
@@ -816,7 +823,7 @@ export function TodayBoard({ puzzle, showRecommendations = true, compact = false
             setSelectedCellAnchorElement(null);
           }}
           onSelect={handlePokemonSelect}
-          onConfirmPick={handlePokemonSelect}
+          onConfirmPick={confirmPokemonPick}
           onMarkOwned={isLoggedIn && remoteUserDex ? markSelectedPokemonOwned : redirectToLogin}
           onMarkShiny={isLoggedIn && remoteUserDex ? markSelectedPokemonShiny : redirectToLogin}
         />

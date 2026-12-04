@@ -3,6 +3,7 @@ import { formatDate } from '../../../../lib/shared/utils';
 import { getPuzzleArchiveHref, isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
 import { TodayBoard } from '../pages/TodayBoard';
 import { DateChip } from './shared/DateChip';
+import { isTodaysArchivePuzzle } from '../lib/historicPuzzles';
 
 interface IncompletePuzzleBoardCardProps {
   puzzle: ArchivePuzzle;
@@ -17,10 +18,13 @@ export function IncompletePuzzleBoardCard({ puzzle, incompleteFields, onPuzzleSa
         <div>
           <DateChip date={formatDate(puzzle.date)} className="px-2.5 py-1 text-xs" />
           <h2 className="mb-0 mt-1.5 text-sm font-semibold text-[var(--text-h)]">
+            {isTodaysArchivePuzzle(puzzle) ? 'Today · ' : ''}
             {isBonusPuzzle(puzzle) ? 'Bonus puzzle' : 'Daily puzzle'}
           </h2>
           <p className="mb-0 mt-1 text-xs text-[var(--text)]">
-            {incompleteFields} unconfirmed {incompleteFields === 1 ? 'field has' : 'fields have'} new Pokémon available
+            {incompleteFields > 0
+              ? `${incompleteFields} unconfirmed ${incompleteFields === 1 ? 'field has' : 'fields have'} new Pokémon available`
+              : 'Select a field to review your picks.'}
           </p>
         </div>
         <a href={getPuzzleArchiveHref(puzzle)} className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--text-h)] no-underline hover:bg-[var(--accent-bg)]">

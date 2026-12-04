@@ -12,7 +12,7 @@ import type { ArchivePuzzle } from "../../lib/puzzleArchive";
 import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl } from "../lib/pokedexSettings";
-import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems } from "../lib/historicPuzzles";
+import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
@@ -158,7 +158,7 @@ export function HistoricAnswersPageClient() {
     const normalizedQuery = deferredQuery.trim().toLowerCase();
 
     return getArchiveItemsForView(items, incompleteOnly).filter((puzzle) => {
-      if (incompleteOnly && !incompleteFieldCounts.get(puzzle.slug)) return false;
+      if (incompleteOnly && !showInIncompleteOverview(puzzle, incompleteFieldCounts.get(puzzle.slug) ?? 0)) return false;
       if (filter === "regular" && isBonusPuzzle(puzzle)) return false;
       if (filter === "bonus" && !isBonusPuzzle(puzzle)) return false;
       if (!normalizedQuery) return true;
@@ -215,7 +215,7 @@ export function HistoricAnswersPageClient() {
         </article>
       </section>
 
-      <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Incomplete daily and bonus boards from the last 30 days." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
+      <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Today's puzzles and incomplete daily and bonus boards from the last 30 days." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
         {archiveError ? <p className="mb-3 mt-0 text-sm text-red-600">{archiveError}</p> : null}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
@@ -277,7 +277,7 @@ export function HistoricAnswersPageClient() {
       </SectionCard>
 
       {incompleteOnly ? (
-        <p className="mb-0 mt-4 text-sm text-[var(--text)]">All matching incomplete boards are shown below. Select a field to review and confirm a pick.</p>
+        <p className="mb-0 mt-4 text-sm text-[var(--text)]">Today's puzzles and all matching incomplete boards are shown below. Select a field to review and confirm a pick.</p>
       ) : null}
 
       <section className={`mt-4 grid items-start gap-2.5 ${incompleteOnly ? '2xl:grid-cols-2' : 'lg:grid-cols-2 2xl:grid-cols-3'}`}>
@@ -298,7 +298,10 @@ export function HistoricAnswersPageClient() {
                 puzzle={puzzle}
                 incompleteFields={incompleteFields}
                 onPuzzleSaved={(savedPuzzle) => {
-                  setSavedPuzzles((current) => current.map((entry) => entry.puzzleKey === savedPuzzle.puzzleKey ? savedPuzzle : entry));
+                  setSavedPuzzleKeys((current) => new Set([...current, savedPuzzle.puzzleKey]));
+                  setSavedPuzzles((current) => current.some((entry) => entry.puzzleKey === savedPuzzle.puzzleKey)
+                    ? current.map((entry) => entry.puzzleKey === savedPuzzle.puzzleKey ? savedPuzzle : entry)
+                    : [...current, savedPuzzle]);
                 }}
               />
             );

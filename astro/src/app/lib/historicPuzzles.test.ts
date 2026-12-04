@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import type { ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems } from './historicPuzzles';
+import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
 
 const puzzle: ArchivePuzzle = {
   date: '2026-11-26', type: 'DAILY', slug: '2026-11-26',
@@ -58,6 +58,20 @@ describe('getArchiveItemsForView', () => {
   });
 });
 
+describe('showInIncompleteOverview', () => {
+  it('includes today even without incomplete fields, including bonus boards', () => {
+    const now = new Date('2026-11-26T12:00:00Z');
+    expect(showInIncompleteOverview(puzzle, 0, now)).toBe(true);
+    expect(showInIncompleteOverview({ ...puzzle, type: 'BONUS', bonus: true }, 0, now)).toBe(true);
+  });
+
+  it('uses Eastern midnight and requires incomplete fields for older boards', () => {
+    expect(showInIncompleteOverview(puzzle, 0, new Date('2026-11-27T04:59:00Z'))).toBe(true);
+    expect(showInIncompleteOverview(puzzle, 0, new Date('2026-11-27T05:00:00Z'))).toBe(false);
+    expect(showInIncompleteOverview(puzzle, 1, new Date('2026-11-27T05:00:00Z'))).toBe(true);
+  });
+});
+
 describe('countIncompletePuzzleFields', () => {
   it('counts unconfirmed fields with unowned matching Pokémon for started puzzles', () => {
     expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set())).toBe(1);
@@ -74,5 +88,25 @@ describe('countIncompletePuzzleFields', () => {
   it('does not flag unstarted puzzles or puzzles whose picks were cleared', () => {
     expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set())).toBe(0);
     expect(countIncompletePuzzleFields(puzzle, { ...savedPuzzle, answers: [] }, pokemon, new Set())).toBe(0);
+  });
+
+  it('includes an unstarted recent bonus board with new Pokémon in the incomplete overview', () => {
+    const bonusPuzzle = { ...puzzle, type: 'BONUS', bonus: true, slug: `${puzzle.date}-bonus` };
+    const now = new Date('2026-11-27T12:00:00Z');
+    const fields = countIncompletePuzzleFields(bonusPuzzle, undefined, pokemon, new Set());
+    expect(fields).toBe(2);
+    expect(getArchiveItemsForView([puzzle, bonusPuzzle], true, now)
+      .filter((entry) => showInIncompleteOverview(entry,
+        countIncompletePuzzleFields(entry, undefined, pokemon, new Set()), now)))
+      .toEqual([bonusPuzzle]);
+  });
+
+  it('excludes bonus boards when all matching Pokémon are owned or every field is confirmed', () => {
+    const bonusPuzzle = { ...puzzle, type: 'BONUS', bonus: true, slug: `${puzzle.date}-bonus` };
+    expect(countIncompletePuzzleFields(bonusPuzzle, undefined, pokemon, new Set([6, 1000721]))).toBe(0);
+    expect(countIncompletePuzzleFields(bonusPuzzle, {
+      ...savedPuzzle, puzzleKey: bonusPuzzle.slug,
+      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
+    }, pokemon, new Set())).toBe(0);
   });
 });
