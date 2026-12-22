@@ -21,13 +21,13 @@ const pokemon: Pokemon[] = [
 ];
 
 describe('getRecentArchiveItems', () => {
-  it('includes 30 Eastern calendar days and excludes future dates', () => {
-    const dates = ['2026-10-27', '2026-10-28', '2026-11-26', '2026-11-27'];
+  it('includes today and the previous 30 Eastern calendar days', () => {
+    const dates = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-11-26', '2026-11-27'];
     const items = dates.map((date) => ({ ...puzzle, date, slug: date }));
     expect(getRecentArchiveItems(items, new Date('2026-11-27T04:59:00Z')).map((item) => item.date))
-      .toEqual(['2026-10-28', '2026-11-26']);
+      .toEqual(['2026-10-27', '2026-10-28', '2026-11-26']);
     expect(getRecentArchiveItems(items, new Date('2026-11-27T05:00:00Z')).map((item) => item.date))
-      .toEqual(['2026-11-26', '2026-11-27']);
+      .toEqual(['2026-10-28', '2026-11-26', '2026-11-27']);
   });
 });
 
@@ -42,8 +42,21 @@ describe('getArchiveItemsForView', () => {
     expect(getArchiveItemsForView(items, false, now)).toEqual(items);
   });
 
-  it('limits only the incomplete overview to 30 days, retaining both boards on the same date', () => {
+  it('applies the date window only in incomplete mode and retains both boards on the same date', () => {
     expect(getArchiveItemsForView(items, true, now)).toEqual([puzzle, recentBonus]);
+  });
+
+  it('shows an incomplete daily board from 30 days ago alongside the current board', () => {
+    const now = new Date('2026-12-26T12:00:00Z');
+    const currentBoard = { ...puzzle, date: '2026-12-26', slug: '2026-12-26' };
+    const savedByKey = new Map([[savedPuzzle.puzzleKey, savedPuzzle]]);
+    const visible = getArchiveItemsForView([currentBoard, puzzle], true, now)
+      .filter((entry) => {
+        const openFields = countIncompletePuzzleFields(entry, savedByKey.get(entry.slug), pokemon, new Set());
+        return showInIncompleteOverview(entry, openFields, now);
+      });
+
+    expect(visible).toEqual([currentBoard, puzzle]);
   });
 
   it('does not cap the full archive at 30 boards', () => {
