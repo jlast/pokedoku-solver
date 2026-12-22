@@ -11,7 +11,7 @@ import { PokedexFilterPanel } from '../components/PokedexFilterPanel';
 import { PokedexPromoCard } from '../components/PokedexPromoCard';
 import { ActionButton } from '../components/shared/ActionButton';
 import { ActionLink } from '../components/shared/ActionLink';
-import { getSessionUserProfile, getValidSessionIdToken } from '../../lib/cognitoAuth';
+import { getLoginPageHref, getSessionUserProfile, getValidSessionIdToken } from '../../lib/cognitoAuth';
 import {
   getApiBaseUrl,
   loadPokedexSettingsState,
@@ -124,12 +124,20 @@ const TODAY_BOARD_RECOMMENDATION_FAQ = [
   },
 ] as const;
 
-export function TodayBoard({ puzzle, showRecommendations = true, compact = false, onPuzzleSaved }: {
+export function TodayBoard({
+  puzzle,
+  showRecommendations = true,
+  compact = false,
+  returnToTodayAfterLogin = false,
+  onPuzzleSaved,
+}: {
   puzzle: TodayPuzzle;
   showRecommendations?: boolean;
   compact?: boolean;
+  returnToTodayAfterLogin?: boolean;
   onPuzzleSaved?: (puzzle: UserPuzzlePayload) => void;
 }) {
+  const loginHref = getLoginPageHref(returnToTodayAfterLogin);
   const isLoggedIn = typeof window !== 'undefined' && Boolean(getSessionUserProfile());
   const gridSize = puzzle.rowConstraints.length;
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
@@ -583,7 +591,7 @@ export function TodayBoard({ puzzle, showRecommendations = true, compact = false
       target: 'navigate',
       value: 'login/',
     });
-    window.location.assign(`${import.meta.env.BASE_URL}login/`);
+    window.location.assign(loginHref);
   }
 
   const hasGridData = grid.cells.some((row) => row.some((cell) => cell !== null));
@@ -725,7 +733,7 @@ export function TodayBoard({ puzzle, showRecommendations = true, compact = false
           />
         ) : (
          <>
-           <PokedexPromoCard trackingFrom="today_suggestions" />
+           <PokedexPromoCard trackingFrom="today_suggestions" loginHref={loginHref} />
 
            <section className="mb-2.5 w-full max-w-[600px] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-3 text-left">
             <div className="flex flex-col items-center gap-3 text-center">

@@ -42,7 +42,7 @@ export function LoginPageClient() {
       target: 'sign_in',
       provider: provider.toLowerCase(),
     });
-    const loginUrl = await buildLoginUrl(provider);
+    const loginUrl = await buildLoginUrl(provider, window.location.search);
     window.location.assign(loginUrl);
   };
 

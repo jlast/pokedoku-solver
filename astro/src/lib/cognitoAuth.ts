@@ -5,6 +5,7 @@ const EXPIRES_AT_KEY = "cognito_token_expires_at";
 const LAST_REFRESH_AT_KEY = "cognito_last_refresh_at";
 const STATE_KEY = "cognito_oauth_state";
 const PKCE_VERIFIER_KEY = "cognito_pkce_verifier";
+const RETURN_TO_TODAY_STATE_KEY = "cognito_oauth_return_to_today_state";
 
 type ProviderName = "Google";
 const REFRESH_BUFFER_MS = 60 * 1000;
@@ -121,13 +122,23 @@ function getIsAdmin(payload: SessionTokenPayload): boolean {
     || isTruthyAdminClaim(payload.isAdmin);
 }
 
-export async function buildLoginUrl(provider: ProviderName): Promise<string> {
+export function getLoginPageHref(returnToToday = false): string {
+  const loginPage = `${import.meta.env.BASE_URL || "/"}login/`;
+  return returnToToday ? `${loginPage}?returnTo=today` : loginPage;
+}
+
+export async function buildLoginUrl(provider: ProviderName, loginSearch = ""): Promise<string> {
   const state = randomState();
   const verifier = randomVerifier();
   const challenge = toBase64Url(new Uint8Array(await sha256(verifier)));
 
   localStorage.setItem(STATE_KEY, state);
   localStorage.setItem(PKCE_VERIFIER_KEY, verifier);
+  if (new URLSearchParams(loginSearch).get("returnTo") === "today") {
+    localStorage.setItem(RETURN_TO_TODAY_STATE_KEY, state);
+  } else {
+    localStorage.removeItem(RETURN_TO_TODAY_STATE_KEY);
+  }
 
   const params = new URLSearchParams({
     client_id: getRequiredEnv("PUBLIC_COGNITO_CLIENT_ID"),
@@ -152,14 +163,26 @@ export function buildLogoutUrl(): string {
   return `${getDomainUrl()}/logout?${params.toString()}`;
 }
 
+function clearLoginAttempt(): void {
+  localStorage.removeItem(STATE_KEY);
+  localStorage.removeItem(PKCE_VERIFIER_KEY);
+  localStorage.removeItem(RETURN_TO_TODAY_STATE_KEY);
+}
+
+function completeLoginAttempt(state: string): string {
+  const returnToToday = localStorage.getItem(RETURN_TO_TODAY_STATE_KEY) === state;
+  clearLoginAttempt();
+  const destination = returnToToday ? "pokedoku-answers-today/" : "user/";
+  return `${import.meta.env.BASE_URL || "/"}${destination}`;
+}
+
 export function clearSession(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(EXPIRES_AT_KEY);
   localStorage.removeItem(LAST_REFRESH_AT_KEY);
-  localStorage.removeItem(STATE_KEY);
-  localStorage.removeItem(PKCE_VERIFIER_KEY);
+  clearLoginAttempt();
 }
 
 function persistSessionTokens(tokens: {
@@ -207,7 +230,7 @@ async function readTokenEndpointError(response: Response): Promise<string | unde
   }
 }
 
-function finishLoginFromHash(hash: string): boolean {
+function finishLoginFromHash(hash: string): string | null {
   const hashParams = hash.startsWith("#") ? hash.slice(1) : hash;
   const params = new URLSearchParams(hashParams);
   const idToken = params.get("id_token");
@@ -216,25 +239,24 @@ function finishLoginFromHash(hash: string): boolean {
   const expectedState = localStorage.getItem(STATE_KEY);
 
   if (!idToken || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-    return false;
+    return null;
   }
 
   if (!state || !expectedState || state !== expectedState) {
-    return false;
+    return null;
   }
 
-  localStorage.removeItem(STATE_KEY);
   localStorage.setItem(TOKEN_KEY, idToken);
   localStorage.setItem(EXPIRES_AT_KEY, String(Date.now() + expiresIn * 1000));
-  return true;
+  return completeLoginAttempt(state);
 }
 
-async function finishLoginFromCode(code: string, state: string): Promise<boolean> {
+async function finishLoginFromCode(code: string, state: string): Promise<string | null> {
   const expectedState = localStorage.getItem(STATE_KEY);
   const verifier = localStorage.getItem(PKCE_VERIFIER_KEY);
 
   if (!state || !expectedState || state !== expectedState || !verifier) {
-    return false;
+    return null;
   }
 
   const tokenUrl = `${getDomainUrl()}/oauth2/token`;
@@ -255,7 +277,7 @@ async function finishLoginFromCode(code: string, state: string): Promise<boolean
   });
 
   if (!response.ok) {
-    return false;
+    return null;
   }
 
   const data = (await response.json()) as {
@@ -268,18 +290,20 @@ async function finishLoginFromCode(code: string, state: string): Promise<boolean
   const expiresIn = Number(data.expires_in || 0);
 
   if (!idToken || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-    return false;
+    return null;
   }
 
-  localStorage.removeItem(STATE_KEY);
-  localStorage.removeItem(PKCE_VERIFIER_KEY);
+  if (localStorage.getItem(STATE_KEY) !== state) {
+    return null;
+  }
+
   persistSessionTokens({
     idToken,
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
     expiresIn,
   });
-  return true;
+  return completeLoginAttempt(state);
 }
 
 async function refreshSessionToken(): Promise<string | null> {
@@ -363,17 +387,17 @@ async function refreshSessionTokenSingleFlight(): Promise<string | null> {
   return refreshInFlight;
 }
 
-export async function finishLoginFromCallback(url: URL): Promise<boolean> {
-  const hashOk = finishLoginFromHash(url.hash);
-  if (hashOk) {
-    return true;
+export async function finishLoginFromCallback(url: URL): Promise<string | null> {
+  const hashDestination = finishLoginFromHash(url.hash);
+  if (hashDestination) {
+    return hashDestination;
   }
 
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state") || "";
 
   if (!code) {
-    return false;
+    return null;
   }
 
   return finishLoginFromCode(code, state);

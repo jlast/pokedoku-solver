@@ -111,7 +111,7 @@ export function TodayPageClient() {
         </div>
       )}
 
-      <TodayBoard key={`${activePuzzle.date}-${activePuzzle.type}`} puzzle={activePuzzle} />
+      <TodayBoard key={`${activePuzzle.date}-${activePuzzle.type}`} puzzle={activePuzzle} returnToTodayAfterLogin />
     </>
   );
 }
