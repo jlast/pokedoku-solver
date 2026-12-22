@@ -12,13 +12,12 @@ export function AuthCallbackPage() {
         return;
       }
 
-      const ok = await finishLoginFromCallback(new URL(window.location.href));
-      setStatus(ok ? "success" : "error");
+      const destination = await finishLoginFromCallback(new URL(window.location.href));
+      setStatus(destination ? "success" : "error");
 
-      const destination = `${import.meta.env.BASE_URL || "/"}user/`;
       window.setTimeout(() => {
-        window.location.replace(destination);
-      }, ok ? 250 : 1200);
+        window.location.replace(destination ?? `${import.meta.env.BASE_URL || "/"}user/`);
+      }, destination ? 250 : 1200);
     };
 
     void finish();

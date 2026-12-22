@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearSession, getSessionUserProfile, getValidSessionIdToken } from "./cognitoAuth";
+import {
+  buildLoginUrl,
+  clearSession,
+  finishLoginFromCallback,
+  getLoginPageHref,
+  getSessionUserProfile,
+  getValidSessionIdToken,
+} from "./cognitoAuth";
 
 const TOKEN_KEY = "cognito_id_token";
 const REFRESH_TOKEN_KEY = "cognito_refresh_token";
@@ -31,24 +38,88 @@ function createUnsignedJwt(payload: Record<string, unknown>): string {
   return `${encode({ alg: "none", typ: "JWT" })}.${encode(payload)}.`;
 }
 
-describe("cognitoAuth refresh handling", () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
+beforeEach(() => {
+  vi.restoreAllMocks();
 
-    Object.assign(import.meta.env, {
-      PUBLIC_COGNITO_DOMAIN: "auth.example.com",
-      PUBLIC_COGNITO_CLIENT_ID: "client-id",
-    });
-
-    Object.defineProperty(globalThis, "localStorage", {
-      value: createLocalStorage(),
-      configurable: true,
-      writable: true,
-    });
-
-    clearSession();
+  Object.assign(import.meta.env, {
+    BASE_URL: "/",
+    PUBLIC_COGNITO_DOMAIN: "auth.example.com",
+    PUBLIC_COGNITO_CLIENT_ID: "client-id",
+    PUBLIC_COGNITO_REDIRECT_SIGN_IN: "https://example.com/auth/callback",
   });
 
+  Object.defineProperty(globalThis, "localStorage", {
+    value: createLocalStorage(),
+    configurable: true,
+    writable: true,
+  });
+
+  clearSession();
+});
+
+function createLoginCallback(authorizeHref: string): URL {
+  const authorize = new URL(authorizeHref);
+  const callback = new URL("https://example.com/auth/callback");
+  callback.searchParams.set("code", "test-code");
+  callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
+  return callback;
+}
+
+describe("cognitoAuth login destination", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      id_token: "id-token",
+      refresh_token: "refresh-token",
+      expires_in: 3600,
+    })));
+  });
+
+  it("returns to today's puzzle after sign-in from its login link", async () => {
+    const loginPage = new URL(getLoginPageHref(true), "https://example.com");
+    const authorizeHref = await buildLoginUrl("Google", loginPage.search);
+    const callback = createLoginCallback(authorizeHref);
+
+    await expect(finishLoginFromCallback(callback)).resolves.toBe("/pokedoku-answers-today/");
+    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe("refresh-token");
+  });
+
+  it("returns to the profile when a later sign-in starts from the regular login page", async () => {
+    await buildLoginUrl("Google", "?returnTo=today");
+
+    const loginPage = new URL(getLoginPageHref(), "https://example.com");
+    const callback = createLoginCallback(await buildLoginUrl("Google", loginPage.search));
+
+    await expect(finishLoginFromCallback(callback)).resolves.toBe("/user/");
+  });
+
+  it("returns to the profile for an unknown destination", async () => {
+    const callback = createLoginCallback(await buildLoginUrl("Google", "?returnTo=unknown"));
+
+    await expect(finishLoginFromCallback(callback)).resolves.toBe("/user/");
+  });
+
+  it("requires a matching state before completing sign-in", async () => {
+    const callback = createLoginCallback(await buildLoginUrl("Google", "?returnTo=today"));
+    callback.searchParams.set("state", "unmatched-state");
+
+    await expect(finishLoginFromCallback(callback)).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("uses the stored destination for a successful legacy callback", async () => {
+    const authorize = new URL(await buildLoginUrl("Google", "?returnTo=today"));
+    const callback = new URL("https://example.com/auth/callback");
+    callback.hash = new URLSearchParams({
+      state: authorize.searchParams.get("state") ?? "",
+      id_token: "id-token",
+      expires_in: "3600",
+    }).toString();
+
+    await expect(finishLoginFromCallback(callback)).resolves.toBe("/pokedoku-answers-today/");
+  });
+});
+
+describe("cognitoAuth refresh handling", () => {
   it("keeps the current token when refresh fails before expiry", async () => {
     localStorage.setItem(TOKEN_KEY, "current-id-token");
     localStorage.setItem(REFRESH_TOKEN_KEY, "refresh-token");
@@ -126,7 +197,7 @@ describe("cognitoAuth refresh handling", () => {
     expect(Number(localStorage.getItem(EXPIRES_AT_KEY))).toBeGreaterThan(Date.now());
   });
 
-  it("proactively refreshes active sessions so refresh-token rotation can slide", async () => {
+  it("proactively refreshes active sessions after the refresh interval", async () => {
     localStorage.setItem(TOKEN_KEY, "fresh-id-token");
     localStorage.setItem(REFRESH_TOKEN_KEY, "old-refresh-token");
     localStorage.setItem(EXPIRES_AT_KEY, String(Date.now() + 60 * 60 * 1000));

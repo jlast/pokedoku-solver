@@ -1,11 +1,13 @@
 import { trackEvent } from '../../../../lib/browser/analytics';
+import { getLoginPageHref } from '../../lib/cognitoAuth';
 import { ActionLink } from './shared/ActionLink';
 
 interface PokedexPromoCardProps {
   trackingFrom: string;
+  loginHref?: string;
 }
 
-export function PokedexPromoCard({ trackingFrom }: PokedexPromoCardProps) {
+export function PokedexPromoCard({ trackingFrom, loginHref = getLoginPageHref() }: PokedexPromoCardProps) {
   return (
     <section className="mb-3 w-full max-w-[700px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-left shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -40,7 +42,7 @@ export function PokedexPromoCard({ trackingFrom }: PokedexPromoCardProps) {
               </div>
               <div className="mt-3 md:hidden">
                 <ActionLink
-                  href={`${import.meta.env.BASE_URL}login/`}
+                  href={loginHref}
                   variant="secondary"
                   className="border-rose-600 bg-rose-600 text-white hover:border-rose-500 hover:bg-rose-500 [html[data-theme='dark']_&]:border-rose-500 [html[data-theme='dark']_&]:bg-rose-500 [html[data-theme='dark']_&]:text-white [html[data-theme='dark']_&]:hover:border-rose-400 [html[data-theme='dark']_&]:hover:bg-rose-400"
                   onClick={() =>
@@ -62,7 +64,7 @@ export function PokedexPromoCard({ trackingFrom }: PokedexPromoCardProps) {
 
         <div className="hidden shrink-0 flex-col items-start md:flex md:self-center md:items-end">
           <ActionLink
-            href={`${import.meta.env.BASE_URL}login/`}
+            href={loginHref}
             variant="secondary"
             className="border-rose-600 bg-rose-600 text-white hover:border-rose-500 hover:bg-rose-500 [html[data-theme='dark']_&]:border-rose-500 [html[data-theme='dark']_&]:bg-rose-500 [html[data-theme='dark']_&]:text-white [html[data-theme='dark']_&]:hover:border-rose-400 [html[data-theme='dark']_&]:hover:bg-rose-400"
             onClick={() =>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "../../../../lib/browser/analytics";
 import { getRemoteSettings } from "@pokedoku-helper/user-api-client";
-import { buildLogoutUrl, clearSession, getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
+import { buildLogoutUrl, clearSession, getLoginPageHref, getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { isAuthFeatureEnabled } from "../../lib/featureFlags";
 import { PokeballDivider } from "./shared/PokeballDivider";
 import { DateChip } from "./shared/DateChip";
@@ -133,6 +133,7 @@ export function Header({
   alwaysShowSubheader,
   currentPage,
 }: HeaderProps) {
+  const loginHref = getLoginPageHref(currentPage === "today");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pathname, setPathname] = useState("");
   const [authEnabled, setAuthEnabled] = useState(false);
@@ -597,7 +598,7 @@ export function Header({
                 </details>
               ) : (
                 <a
-                  href={`${import.meta.env.BASE_URL}login/`}
+                  href={loginHref}
                   onClick={() => trackNavigationClick('login/', 'header')}
                   className="inline-flex h-10 items-center rounded-[10px] border border-[var(--border)] bg-[var(--code-bg)] px-3 text-sm font-semibold text-[var(--text-h)] no-underline transition-colors hover:bg-[var(--accent-bg)]"
                 >
@@ -994,7 +995,7 @@ export function Header({
                             </>
                           ) : (
                             <a
-                              href={`${import.meta.env.BASE_URL}login/`}
+                              href={loginHref}
                               onClick={() => {
                                 trackNavigationClick('login/', 'mobile_menu');
                                 closeMobileMenu("navigate");
