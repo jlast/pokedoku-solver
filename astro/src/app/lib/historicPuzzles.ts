@@ -21,7 +21,7 @@ export function showInIncompleteOverview(puzzle: ArchivePuzzle, incompleteFields
 export function getRecentArchiveItems(items: ArchivePuzzle[], now = new Date()): ArchivePuzzle[] {
   const today = getPokedokuDate(now);
   const cutoff = new Date(`${today}T00:00:00Z`);
-  cutoff.setUTCDate(cutoff.getUTCDate() - 29);
+  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
   const firstDate = cutoff.toISOString().slice(0, 10);
   return items.filter((puzzle) => puzzle.date >= firstDate && puzzle.date <= today);
 }
