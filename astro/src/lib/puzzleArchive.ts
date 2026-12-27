@@ -27,6 +27,11 @@ export interface ArchivePuzzle {
   slug: string;
 }
 
+export type ArchiveLoadState =
+  | { status: "loading" }
+  | { status: "ready"; items: ArchivePuzzle[] }
+  | { status: "error" };
+
 export interface PuzzleArchiveIndexFile {
   generatedAt: string;
   dateRange: {
@@ -61,6 +66,21 @@ export function isArchivePuzzle(value: unknown): value is ArchivePuzzle {
   );
 }
 
+export async function fetchPuzzleArchiveItems(baseUrl: string, signal: AbortSignal): Promise<ArchivePuzzle[]> {
+  const response = await fetch(`${baseUrl}data/runtime/puzzle-archive-index.json?t=${Date.now()}`, { signal });
+  if (!response.ok) throw new Error("Could not load historic boards");
+
+  const data: unknown = await response.json();
+  if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray(data.items)) {
+    throw new Error("Invalid puzzle archive");
+  }
+
+  const items = data.items.filter(isArchivePuzzle);
+  if (data.items.length > 0 && items.length === 0) throw new Error("Invalid puzzle archive");
+
+  return items;
+}
+
 export function isBonusPuzzle(puzzle: Pick<ArchivePuzzle, "type" | "bonus">): boolean {
   return puzzle.type === "BONUS" || puzzle.bonus === true;
 }
@@ -75,7 +95,13 @@ export function getPuzzleArchiveHref(puzzle: Pick<ArchivePuzzle, "date" | "type"
     params.set("bonus", "1");
   }
 
-  return `/tools/historic-answers/board/?${params.toString()}`;
+  return `/tools/historic-answers/board/#${params.toString()}`;
+}
+
+export function getRequestedArchiveBoard(location: Pick<URL, "hash" | "search">): { date: string | null; bonus: boolean } {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const params = fragment.has("date") ? fragment : new URLSearchParams(location.search);
+  return { date: params.get("date"), bonus: params.get("bonus") === "1" };
 }
 
 export function sortArchiveItems(items: ArchivePuzzle[]): ArchivePuzzle[] {

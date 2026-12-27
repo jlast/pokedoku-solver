@@ -3,80 +3,65 @@ import { formatDate } from "../../../../lib/shared/utils";
 import { trackEvent } from "../../../../lib/browser/analytics";
 import { Header } from "../components/Header";
 import { Footer } from "../components/Footer";
+import { ActionButton } from "../components/shared/ActionButton";
+import { ActionLink } from "../components/shared/ActionLink";
 import { PuzzleDateSwitcher } from "../components/shared/PuzzleDateSwitcher";
 import { TodayBoard } from "./TodayBoard";
-import type { ArchivePuzzle } from "../../lib/puzzleArchive";
-import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
+import type { ArchiveLoadState, ArchivePuzzle } from "../../lib/puzzleArchive";
+import { fetchPuzzleArchiveItems, getPuzzleArchiveHref, getRequestedArchiveBoard, isBonusPuzzle } from "../../lib/puzzleArchive";
 
-function getRequestedBoard(): { date: string | null; bonus: boolean } {
-  if (typeof window === "undefined") {
-    return { date: null, bonus: false };
-  }
-
-  const params = new URLSearchParams(window.location.search);
-  const date = params.get("date");
-  const bonus = params.get("bonus") === "1";
-  return { date, bonus };
-}
-
-function matchesRequestedBoard(puzzle: ArchivePuzzle, date: string, bonus: boolean): boolean {
-  return puzzle.date === date && isBonusPuzzle(puzzle) === bonus;
-}
+const ARCHIVE_HREF = "/tools/historic-answers/";
+const EMPTY_ARCHIVE: ArchivePuzzle[] = [];
 
 export function HistoricAnswerBoardPageClient() {
-  const [{ date, bonus }, setRequestedBoard] = useState(getRequestedBoard);
-  const [items, setItems] = useState<ArchivePuzzle[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [requestedBoard, setRequestedBoard] = useState<ReturnType<typeof getRequestedArchiveBoard> | null>(null);
+  const [archive, setArchive] = useState<ArchiveLoadState>({ status: "loading" });
+  const [archiveAttempt, setArchiveAttempt] = useState(0);
 
   useEffect(() => {
     const syncFromLocation = () => {
-      setRequestedBoard(getRequestedBoard());
+      setRequestedBoard(getRequestedArchiveBoard(window.location));
     };
 
     syncFromLocation();
+    window.addEventListener("hashchange", syncFromLocation);
     window.addEventListener("popstate", syncFromLocation);
     return () => {
+      window.removeEventListener("hashchange", syncFromLocation);
       window.removeEventListener("popstate", syncFromLocation);
     };
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
-    fetch(`${import.meta.env.BASE_URL}data/runtime/puzzle-archive-index.json?t=${Date.now()}`)
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("Failed to load historic board data");
-        }
-
-        const data = (await response.json()) as { items?: ArchivePuzzle[] };
-        if (!active) return;
-        setItems(Array.isArray(data.items) ? data.items : []);
-        setError(null);
+    void fetchPuzzleArchiveItems(import.meta.env.BASE_URL, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setArchive({ status: "ready", items });
       })
-      .catch((fetchError: unknown) => {
-        if (!active) return;
-        setError(fetchError instanceof Error ? fetchError.message : "Failed to load historic board data");
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setArchive({ status: "error" });
       });
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [archiveAttempt]);
 
+  const items = archive.status === "ready" ? archive.items : EMPTY_ARCHIVE;
   const currentIndex = useMemo(() => {
-    if (!date) return -1;
-    return items.findIndex((item) => matchesRequestedBoard(item, date, bonus));
-  }, [bonus, date, items]);
+    if (!requestedBoard?.date) return -1;
+    return items.findIndex((item) => item.date === requestedBoard.date && isBonusPuzzle(item) === requestedBoard.bonus);
+  }, [items, requestedBoard]);
 
   const puzzle = currentIndex >= 0 ? items[currentIndex] : null;
   const newerPuzzle = currentIndex > 0 ? items[currentIndex - 1] : null;
   const olderPuzzle = currentIndex >= 0 && currentIndex < items.length - 1 ? items[currentIndex + 1] : null;
   const formattedDate = puzzle ? formatDate(puzzle.date) : null;
+  const view = requestedBoard === null ? "loading" : requestedBoard.date ? archive.status : "choose";
+
+  function retryArchive() {
+    setArchive({ status: "loading" });
+    setArchiveAttempt((attempt) => attempt + 1);
+  }
 
   useEffect(() => {
     if (!puzzle) return;
@@ -98,32 +83,6 @@ export function HistoricAnswerBoardPageClient() {
       />
 
       <main className="mx-auto w-full max-w-6xl px-4 pb-10">
-        {!date ? (
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
-            <h2 className="m-0 text-xl font-semibold text-[var(--text-h)]">Choose a historic board</h2>
-            <p className="mt-2 mb-0 text-sm text-[var(--text)]">Open a board from the archive page to load it here.</p>
-          </section>
-        ) : null}
-
-        {isLoading ? (
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
-            <p className="m-0 text-sm text-[var(--text)]">Loading historic board...</p>
-          </section>
-        ) : null}
-
-        {error ? (
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
-            <p className="m-0 text-sm text-red-600">{error}</p>
-          </section>
-        ) : null}
-
-        {!isLoading && !error && date && !puzzle ? (
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
-            <h2 className="m-0 text-xl font-semibold text-[var(--text-h)]">Board not found</h2>
-            <p className="mt-2 mb-0 text-sm text-[var(--text)]">No historic board matched that date.</p>
-          </section>
-        ) : null}
-
         {puzzle && formattedDate ? (
           <>
             <PuzzleDateSwitcher
@@ -132,12 +91,37 @@ export function HistoricAnswerBoardPageClient() {
               previousLabel={olderPuzzle ? `View older board from ${formatDate(olderPuzzle.date)}` : undefined}
               nextHref={newerPuzzle ? getPuzzleArchiveHref(newerPuzzle) : null}
               nextLabel={newerPuzzle ? `View newer board from ${formatDate(newerPuzzle.date)}` : undefined}
-              actions={[{ href: "/tools/historic-answers/", label: "Back to archive" }]}
+              actions={[{ href: ARCHIVE_HREF, label: "Back to archive" }]}
             />
 
-            <TodayBoard puzzle={puzzle} showRecommendations={false} />
+            <TodayBoard key={puzzle.slug} puzzle={puzzle} showRecommendations={false} />
           </>
-        ) : null}
+        ) : (
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
+            {view === "loading" && (
+              <p className="m-0 text-sm text-[var(--text)]" role="status">Loading historic board...</p>
+            )}
+            {view === "choose" && (
+              <>
+                <h2 className="m-0 text-xl font-semibold text-[var(--text-h)]">Choose a historic board</h2>
+                <p className="mt-2 mb-0 text-sm text-[var(--text)]">Open a board from the archive page to load it here.</p>
+              </>
+            )}
+            {view === "error" && (
+              <p className="m-0 text-sm text-[var(--text)]" role="alert">Could not load the historic board.</p>
+            )}
+            {view === "ready" && (
+              <>
+                <h2 className="m-0 text-xl font-semibold text-[var(--text-h)]">Board not found</h2>
+                <p className="mt-2 mb-0 text-sm text-[var(--text)]">No historic board matched that date.</p>
+              </>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {view === "error" && <ActionButton type="button" onClick={retryArchive}>Try again</ActionButton>}
+              <ActionLink href={ARCHIVE_HREF}>Back to archive</ActionLink>
+            </div>
+          </section>
+        )}
       </main>
 
       <Footer />
