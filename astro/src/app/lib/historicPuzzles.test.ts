@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { INCOMPLETE_ARCHIVE_HASH, isIncompleteArchiveLocation, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
+import { countIncompletePuzzleFields, countPossiblePokedexEntries, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
+import { getUnownedPokemon } from './pokemonGrid';
 
 const puzzle: ArchivePuzzle = {
   date: '2026-11-26', type: 'DAILY', slug: '2026-11-26',
@@ -157,5 +158,35 @@ describe('countIncompletePuzzleFields', () => {
       ...savedPuzzle, puzzleKey: bonusPuzzle.slug,
       answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
     }, pokemon, new Set())).toBe(0);
+  });
+});
+
+describe('countPossiblePokedexEntries', () => {
+  const savedPuzzles = new Map([[puzzle.slug, savedPuzzle]]);
+
+  it('counts each form once across open fields on multiple boards', () => {
+    const waterConstraint = puzzle.colConstraints[1];
+    const bonusPuzzle = {
+      ...puzzle, type: 'BONUS', slug: `${puzzle.date}-bonus`,
+      colConstraints: [waterConstraint, waterConstraint],
+    };
+    const otherForm = { ...pokemon[1], formId: 2000721 };
+    const boards = [puzzle, bonusPuzzle];
+
+    expect(countPossiblePokedexEntries(boards, savedPuzzles, [...pokemon, otherForm])).toBe(2);
+  });
+
+  it('updates when an entry becomes owned or its last possible field is confirmed', () => {
+    const boards = [puzzle];
+    expect(countPossiblePokedexEntries(boards, savedPuzzles, pokemon)).toBe(1);
+
+    const remainingPokemon = getUnownedPokemon(pokemon, new Set([1000721]));
+    expect(countPossiblePokedexEntries(boards, savedPuzzles, remainingPokemon)).toBe(0);
+
+    const completedPuzzle = {
+      ...savedPuzzle,
+      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
+    };
+    expect(countPossiblePokedexEntries(boards, new Map([[puzzle.slug, completedPuzzle]]), pokemon)).toBe(0);
   });
 });

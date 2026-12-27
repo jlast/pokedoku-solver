@@ -2,7 +2,7 @@ import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { matchesConstraint } from '../../../../lib/shared/filters';
 import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { getUnownedPokemon } from './pokemonGrid';
+import { getPokemonKeyId, getUnownedPokemon } from './pokemonGrid';
 import { getLatestPokedokuRolloverTimestamp } from './userDexSync';
 
 export function getHistoricArchiveResultsState(
@@ -30,6 +30,14 @@ function getConfirmedCells(puzzle: ArchivePuzzle, savedPuzzle: UserPuzzlePayload
       && col >= 0 && col < puzzle.colConstraints.length
     ))
     .map(({ row, col }) => `${row}-${col}`));
+}
+
+function getUnconfirmedFields(puzzle: ArchivePuzzle, confirmedCells: ReadonlySet<string>) {
+  return puzzle.rowConstraints.flatMap((rowConstraint, row) =>
+    puzzle.colConstraints.flatMap((colConstraint, col) =>
+      confirmedCells.has(`${row}-${col}`) ? [] : [{ rowConstraint, colConstraint }],
+    ),
+  );
 }
 
 export function showInIncompleteOverview(
@@ -64,10 +72,23 @@ export function countIncompletePuzzleFields(
   if (confirmedCells.size === 0 && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
 
   const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
-  return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
-    total + puzzle.colConstraints.filter((colConstraint, col) => (
-      !confirmedCells.has(`${row}-${col}`)
-      && availablePokemon.some((entry) => matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint))
-    )).length
-  ), 0);
+  return getUnconfirmedFields(puzzle, confirmedCells).filter(({ rowConstraint, colConstraint }) =>
+    availablePokemon.some((entry) => matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint)),
+  ).length;
+}
+
+export function countPossiblePokedexEntries(
+  puzzles: readonly ArchivePuzzle[],
+  savedPuzzles: ReadonlyMap<string, UserPuzzlePayload>,
+  remainingPokemon: readonly Pokemon[],
+): number {
+  const openFields = puzzles.flatMap((puzzle) =>
+    getUnconfirmedFields(puzzle, getConfirmedCells(puzzle, savedPuzzles.get(puzzle.slug))),
+  );
+  const possiblePokemon = remainingPokemon.filter((entry) =>
+    openFields.some(({ rowConstraint, colConstraint }) =>
+      matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint),
+    ),
+  );
+  return new Set(possiblePokemon.map(getPokemonKeyId)).size;
 }
