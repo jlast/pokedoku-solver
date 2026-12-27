@@ -338,7 +338,7 @@ export function TodayBoard({
   }, [grid, gridSize, pokemonPool]);
 
   const fallbackOwnedCells = useMemo(() => {
-    if (!isLoggedIn || !showMissingOnly || caughtSet.size === 0) return createEmptyPokemonGrid(gridSize);
+    if (hasSharedUserDex || !isLoggedIn || !showMissingOnly || caughtSet.size === 0) return createEmptyPokemonGrid(gridSize);
 
     return buildFallbackOwnedCells({
       pokemon,
@@ -348,7 +348,7 @@ export function TodayBoard({
       caughtSet,
       shinyPokemonKeyIds: new Set(remoteUserDex?.shinyPokemonKeyIds ?? []),
     });
-  }, [caughtSet, grid.cells, grid.colConstraints, grid.rowConstraints, gridSize, isLoggedIn, pokemon, remoteUserDex, showMissingOnly]);
+  }, [caughtSet, grid.cells, grid.colConstraints, grid.rowConstraints, gridSize, hasSharedUserDex, isLoggedIn, pokemon, remoteUserDex, showMissingOnly]);
 
   const swapOptionCounts = useMemo(() => {
     const result: number[][] = Array.from({ length: gridSize }, () => Array.from({ length: gridSize }, () => 0));

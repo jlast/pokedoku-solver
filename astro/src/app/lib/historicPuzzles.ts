@@ -4,6 +4,16 @@ import { matchesConstraint } from '../../../../lib/shared/filters';
 import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
 import { getUnownedPokemon } from './pokemonGrid';
 
+export function getHistoricArchiveResultsState(
+  archiveStatus: 'loading' | 'ready' | 'error',
+  isLoadingProgress: boolean,
+  matchingBoardCount: number,
+): 'loading' | 'error' | 'empty' | 'results' {
+  if (archiveStatus === 'error') return 'error';
+  if (archiveStatus === 'loading' || isLoadingProgress) return 'loading';
+  return matchingBoardCount === 0 ? 'empty' : 'results';
+}
+
 function getPokedokuDate(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',

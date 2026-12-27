@@ -7,18 +7,25 @@ import { CategoryBadgeLink } from "../components/shared/CategoryBadgeLink";
 import { DateChip } from "../components/shared/DateChip";
 import { parseCategoryId } from "../components/puzzle-stats/categoryUtils";
 import { SectionCard } from "../components/shared/SectionCard";
+import { ActionButton } from "../components/shared/ActionButton";
 import { DifficultyBadge } from "../components/today-board-suggestions/DifficultyBadge";
 import type { ArchivePuzzle } from "../../lib/puzzleArchive";
-import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
+import { getPuzzleArchiveHref, isArchivePuzzle, isBonusPuzzle } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings";
 import { createBoardUserDexActions } from "../lib/boardUserDex";
 import { getUnownedPokemon } from "../lib/pokemonGrid";
 import { buildPersonalizedRemainingGroupScoreMap } from "../lib/todayBoard";
-import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
+import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
+type ArchiveState =
+  | { status: "loading" }
+  | { status: "ready"; items: ArchivePuzzle[] }
+  | { status: "error" };
+
+const EMPTY_ARCHIVE: ArchivePuzzle[] = [];
 const INITIAL_VISIBLE_COUNT = 24;
 const VISIBLE_COUNT_STEP = 24;
 
@@ -49,7 +56,7 @@ function getSearchText(puzzle: ArchivePuzzle): string {
 
 function getResultSummary(filteredCount: number, totalCount: number, hasActiveFilters: boolean): string {
   if (!hasActiveFilters) {
-    return `${totalCount} boards`;
+    return `${totalCount} ${totalCount === 1 ? "board" : "boards"}`;
   }
 
   return `Showing ${filteredCount} of ${totalCount} boards`;
@@ -57,11 +64,11 @@ function getResultSummary(filteredCount: number, totalCount: number, hasActiveFi
 
 export function HistoricAnswersPageClient() {
   const isLoggedIn = typeof window !== "undefined" && Boolean(getSessionUserProfile());
-  const [items, setItems] = useState<ArchivePuzzle[]>([]);
+  const [archive, setArchive] = useState<ArchiveState>({ status: "loading" });
+  const [archiveAttempt, setArchiveAttempt] = useState(0);
+  const items = archive.status === "ready" ? archive.items : EMPTY_ARCHIVE;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PuzzleFilter>("all");
-  const [isArchiveLoading, setIsArchiveLoading] = useState(true);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [savedPuzzles, setSavedPuzzles] = useState<Map<string, UserPuzzlePayload>>(() => new Map());
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
   const [userDex, setUserDexState] = useState<UserDexPayload | null>();
@@ -87,36 +94,39 @@ export function HistoricAnswersPageClient() {
     setVisibleCount(INITIAL_VISIBLE_COUNT);
   }
 
+  function retryArchive(): void {
+    setArchive({ status: "loading" });
+    setArchiveAttempt((current) => current + 1);
+  }
+
   useEffect(() => {
-    let active = true;
-
     trackEvent('page_view', { page_name: 'historic_answers' });
-
-    fetch(`${import.meta.env.BASE_URL}data/runtime/puzzle-archive-index.json?t=${Date.now()}`)
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("Failed to load historic puzzle archive");
-        }
-
-        const data = (await response.json()) as { items?: ArchivePuzzle[] };
-        if (!active) return;
-
-        const nextItems = Array.isArray(data.items) ? data.items : [];
-        setItems(nextItems);
-        setArchiveError(null);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setArchiveError(error instanceof Error ? error.message : "Failed to load historic puzzle archive");
-      })
-      .finally(() => {
-        if (active) setIsArchiveLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    void (async () => {
+      const response = await fetch(`${import.meta.env.BASE_URL}data/runtime/puzzle-archive-index.json?t=${Date.now()}`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Could not load historic boards");
+
+      const data: unknown = await response.json();
+      if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray(data.items)) {
+        throw new Error("Invalid puzzle archive");
+      }
+
+      const validItems = data.items.filter(isArchivePuzzle);
+      if (data.items.length > 0 && validItems.length === 0) throw new Error("Invalid puzzle archive");
+
+      if (!controller.signal.aborted) setArchive({ status: "ready", items: validItems });
+    })().catch(() => {
+      if (!controller.signal.aborted) setArchive({ status: "error" });
+    });
+
+    return () => controller.abort();
+  }, [archiveAttempt]);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -167,6 +177,8 @@ export function HistoricAnswersPageClient() {
   }, [items, ownedPokemonKeyIds, pokemon, savedPuzzles, userDex]);
 
   const filteredItems = useMemo(() => {
+    if (items.length === 0) return items;
+
     const normalizedQuery = deferredQuery.trim().toLowerCase();
     const now = new Date();
 
@@ -190,10 +202,13 @@ export function HistoricAnswersPageClient() {
     };
   }, [items]);
 
+  const isLoadingProgress = incompleteOnly && isLoggedIn && userDex === undefined;
+  const resultsState = getHistoricArchiveResultsState(archive.status, isLoadingProgress, filteredItems.length);
+  const resultsReady = resultsState === "results" || resultsState === "empty";
   const hasActiveFilters = incompleteOnly || filter !== "all" || query.trim().length > 0;
-  const resultSummary = getResultSummary(filteredItems.length, items.length, hasActiveFilters);
   const visibleItems = incompleteOnly ? filteredItems : filteredItems.slice(0, visibleCount);
-  const hasMoreItems = visibleItems.length < filteredItems.length;
+  const hasMoreItems = resultsReady && visibleItems.length < filteredItems.length;
+  const countPlaceholder = <span className="inline-block h-5 w-8 rounded bg-[var(--border)]" aria-hidden="true" />;
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -215,23 +230,24 @@ export function HistoricAnswersPageClient() {
 
   return (
     <>
-      <section className="mb-4 grid gap-2 sm:grid-cols-3">
-        <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
-          <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Historic boards</p>
-          <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{summary.total}</p>
-        </article>
-        <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
-          <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Daily puzzles</p>
-          <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{summary.regular}</p>
-        </article>
-        <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
-          <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Bonus puzzles</p>
-          <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{summary.bonus}</p>
-        </article>
-      </section>
+      {archive.status !== "error" ? (
+        <section className="mb-4 grid gap-2 sm:grid-cols-3" aria-hidden={archive.status === "loading"}>
+          <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
+            <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Historic boards</p>
+            <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{archive.status === "ready" ? summary.total : countPlaceholder}</p>
+          </article>
+          <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
+            <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Daily puzzles</p>
+            <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{archive.status === "ready" ? summary.regular : countPlaceholder}</p>
+          </article>
+          <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-left shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
+            <p className="m-0 text-xs uppercase tracking-wide text-[var(--text)]">Bonus puzzles</p>
+            <p className="m-0 text-2xl font-bold text-[var(--text-h)]">{archive.status === "ready" ? summary.bonus : countPlaceholder}</p>
+          </article>
+        </section>
+      ) : null}
 
       <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Today's puzzles and incomplete daily and bonus boards from the last 30 days." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
-        {archiveError ? <p className="mb-3 mt-0 text-sm text-red-600">{archiveError}</p> : null}
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
             <span className="sr-only">Search historic answers</span>
@@ -284,25 +300,38 @@ export function HistoricAnswersPageClient() {
               })}
             </div>
 
-            <div className="text-sm text-[var(--text)] lg:text-right">
-              <strong className="text-[var(--text-h)]">{resultSummary}</strong>
-            </div>
+            {resultsReady ? (
+              <div className="text-sm text-[var(--text)] lg:text-right">
+                <strong className="text-[var(--text-h)]">
+                  {getResultSummary(filteredItems.length, items.length, hasActiveFilters)}
+                </strong>
+              </div>
+            ) : null}
           </div>
         </div>
       </SectionCard>
 
-      {incompleteOnly ? (
+      {resultsState === "results" && incompleteOnly ? (
         <p className="mb-0 mt-4 text-sm text-[var(--text)]">Today's puzzles and all matching incomplete boards are shown below. Select a field to review and confirm a pick.</p>
       ) : null}
 
       <section className={`mt-4 grid items-start gap-2.5 ${incompleteOnly ? '2xl:grid-cols-2' : 'lg:grid-cols-2 2xl:grid-cols-3'}`}>
-        {isArchiveLoading ? (
-          <article className="rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-3.5 shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
-            <p className="m-0 text-sm text-[var(--text)]">Loading historic boards...</p>
-          </article>
+        {resultsState === "loading" ? (
+          <div className="col-span-full rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-3.5" role="status">
+            <p className="m-0 text-sm text-[var(--text)]">
+              {archive.status === "loading" ? "Loading historic boards..." : "Loading your puzzle progress..."}
+            </p>
+          </div>
         ) : null}
 
-        {visibleItems.map((puzzle) => {
+        {resultsState === "error" ? (
+          <div className="col-span-full rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+            <p className="m-0 text-sm text-[var(--text)]" role="alert">Could not load historic boards.</p>
+            <ActionButton type="button" className="mt-3" onClick={retryArchive}>Try again</ActionButton>
+          </div>
+        ) : null}
+
+        {resultsState === "results" ? visibleItems.map((puzzle) => {
           const hasSavedPuzzle = Boolean(savedPuzzles.get(puzzle.slug)?.answers.length);
           const incompleteFields = incompleteFieldCounts.get(puzzle.slug) ?? 0;
 
@@ -418,15 +447,19 @@ export function HistoricAnswersPageClient() {
             ) : null}
           </article>
           );
-        })}
+        }) : null}
       </section>
 
       {hasMoreItems ? <div ref={loadMoreRef} className="h-8" aria-hidden="true" /> : null}
 
-      {filteredItems.length === 0 ? (
-        <section className="mt-5 rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-8 text-center shadow-[0_12px_28px_rgba(15,23,42,0.06)]">
-          <h2 className="m-0 text-2xl font-bold text-[var(--text-h)]">No boards matched</h2>
-          <p className="mt-2 mb-0 text-[var(--text)]">Try a different date, category, or filter.</p>
+      {resultsState === "empty" ? (
+        <section className="mt-5 rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-8 text-center shadow-[0_12px_28px_rgba(15,23,42,0.06)]" role="status">
+          <h2 className="m-0 text-2xl font-bold text-[var(--text-h)]">
+            {hasActiveFilters ? "No boards matched" : "No historic boards available"}
+          </h2>
+          {hasActiveFilters ? (
+            <p className="mt-2 mb-0 text-[var(--text)]">Try a different date, category, or filter.</p>
+          ) : null}
         </section>
       ) : null}
     </>
