@@ -9,8 +9,8 @@ import { parseCategoryId } from "../components/puzzle-stats/categoryUtils";
 import { SectionCard } from "../components/shared/SectionCard";
 import { ActionButton } from "../components/shared/ActionButton";
 import { DifficultyBadge } from "../components/today-board-suggestions/DifficultyBadge";
-import type { ArchivePuzzle } from "../../lib/puzzleArchive";
-import { getPuzzleArchiveHref, INCOMPLETE_ARCHIVE_HASH, isArchivePuzzle, isBonusPuzzle, isIncompleteArchiveLocation } from "../../lib/puzzleArchive";
+import type { ArchiveLoadState, ArchivePuzzle } from "../../lib/puzzleArchive";
+import { fetchPuzzleArchiveItems, getPuzzleArchiveHref, INCOMPLETE_ARCHIVE_HASH, isBonusPuzzle, isIncompleteArchiveLocation } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings";
 import { createBoardUserDexActions } from "../lib/boardUserDex";
@@ -21,11 +21,6 @@ import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCa
 
 type PuzzleFilter = "all" | "regular" | "bonus";
 type ClientView = { isLoggedIn: boolean; incompleteOnly: boolean };
-type ArchiveState =
-  | { status: "loading" }
-  | { status: "ready"; items: ArchivePuzzle[] }
-  | { status: "error" };
-
 const EMPTY_ARCHIVE: ArchivePuzzle[] = [];
 const INITIAL_VISIBLE_COUNT = 24;
 const VISIBLE_COUNT_STEP = 24;
@@ -67,9 +62,9 @@ export function HistoricAnswersPageClient() {
   const [clientView, setClientView] = useState<ClientView | null>(null);
   const isLoggedIn = clientView?.isLoggedIn ?? false;
   const incompleteOnly = clientView?.incompleteOnly ?? false;
-  const [archive, setArchive] = useState<ArchiveState>({ status: "loading" });
+  const [archive, setArchive] = useState<ArchiveLoadState>({ status: "loading" });
   const [archiveAttempt, setArchiveAttempt] = useState(0);
-  const [progressStatus, setProgressStatus] = useState<ArchiveState["status"]>("loading");
+  const [progressStatus, setProgressStatus] = useState<ArchiveLoadState["status"]>("loading");
   const items = archive.status === "ready" ? archive.items : EMPTY_ARCHIVE;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PuzzleFilter>("all");
@@ -145,24 +140,13 @@ export function HistoricAnswersPageClient() {
   useEffect(() => {
     const controller = new AbortController();
 
-    void (async () => {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/runtime/puzzle-archive-index.json?t=${Date.now()}`, {
-        signal: controller.signal,
+    void fetchPuzzleArchiveItems(import.meta.env.BASE_URL, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setArchive({ status: "ready", items });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setArchive({ status: "error" });
       });
-      if (!response.ok) throw new Error("Could not load historic boards");
-
-      const data: unknown = await response.json();
-      if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray(data.items)) {
-        throw new Error("Invalid puzzle archive");
-      }
-
-      const validItems = data.items.filter(isArchivePuzzle);
-      if (data.items.length > 0 && validItems.length === 0) throw new Error("Invalid puzzle archive");
-
-      if (!controller.signal.aborted) setArchive({ status: "ready", items: validItems });
-    })().catch(() => {
-      if (!controller.signal.aborted) setArchive({ status: "error" });
-    });
 
     return () => controller.abort();
   }, [archiveAttempt]);
