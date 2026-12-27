@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import type { ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
+import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
 
 const puzzle: ArchivePuzzle = {
   date: '2026-11-26', type: 'DAILY', slug: '2026-11-26',
@@ -19,6 +19,23 @@ const pokemon: Pokemon[] = [
   { id: 6, name: 'Charizard', types: ['Fire', 'Flying'] },
   { id: 721, formId: 1000721, name: 'Volcanion', types: ['Fire', 'Water'] },
 ];
+
+describe('getHistoricArchiveResultsState', () => {
+  it('reports loading before the archive or incomplete progress has arrived', () => {
+    expect(getHistoricArchiveResultsState('loading', false, 0)).toBe('loading');
+    expect(getHistoricArchiveResultsState('ready', true, 0)).toBe('loading');
+    expect(getHistoricArchiveResultsState('ready', true, 1)).toBe('loading');
+  });
+
+  it('reports a failed archive request even if puzzle progress is still loading', () => {
+    expect(getHistoricArchiveResultsState('error', true, 0)).toBe('error');
+  });
+
+  it('shows an empty state or matches only after the data is ready', () => {
+    expect(getHistoricArchiveResultsState('ready', false, 0)).toBe('empty');
+    expect(getHistoricArchiveResultsState('ready', false, 1167)).toBe('results');
+  });
+});
 
 describe('getRecentArchiveItems', () => {
   it('includes today and the previous 30 Eastern calendar days', () => {
