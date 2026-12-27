@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { ActionButton } from './shared/ActionButton';
+import { INCOMPLETE_ARCHIVE_HASH } from '../../lib/puzzleArchive';
 import { ActionLink } from './shared/ActionLink';
 import { trackEvent } from '../../../../lib/browser/analytics';
 
@@ -161,7 +162,7 @@ export function PokedexFilterPanel({
       ) : null}
       <div className="mt-3 flex justify-center">
         <ActionLink
-          href={`${import.meta.env.BASE_URL}tools/historic-answers/?incomplete=1`}
+          href={`${import.meta.env.BASE_URL}tools/historic-answers/${INCOMPLETE_ARCHIVE_HASH}`}
           variant="secondary"
           onClick={() => trackEvent('ui_click', { location: 'pokedex_filters', source: 'link', target: 'all_incomplete_puzzles' })}
         >

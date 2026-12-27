@@ -84,7 +84,14 @@ jobs:
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
         run: |
           if [ "${{ inputs.site_changed }}" = "true" ]; then
-            aws s3 sync astro/dist/ s3://${S3_BUCKET_NAME}/ --delete --exclude "lambda/*" --exclude "images/*" --exclude "data/*"
+            # Keep versioned bundles for pages a browser loaded before this deploy.
+            aws s3 sync astro/dist/_astro/ "s3://${S3_BUCKET_NAME}/_astro/" \
+              --cache-control "public,max-age=31536000,immutable"
+            aws s3 sync astro/dist/ "s3://${S3_BUCKET_NAME}/" --delete \
+              --exclude "_astro/*" --exclude "*.html" --exclude "lambda/*" --exclude "images/*" --exclude "data/*"
+            aws s3 sync astro/dist/ "s3://${S3_BUCKET_NAME}/" --delete \
+              --exclude "*" --include "*.html" --exclude "_astro/*" --exclude "lambda/*" --exclude "images/*" --exclude "data/*" \
+              --cache-control "no-cache"
           else
             echo "Skipping astro/dist sync (no site changes)."
           fi

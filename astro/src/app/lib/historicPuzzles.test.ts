@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
-import type { ArchivePuzzle } from '../../lib/puzzleArchive';
+import { INCOMPLETE_ARCHIVE_HASH, isIncompleteArchiveLocation, type ArchivePuzzle } from '../../lib/puzzleArchive';
 import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
 
 const puzzle: ArchivePuzzle = {
@@ -19,6 +19,23 @@ const pokemon: Pokemon[] = [
   { id: 6, name: 'Charizard', types: ['Fire', 'Flying'] },
   { id: 721, formId: 1000721, name: 'Volcanion', types: ['Fire', 'Water'] },
 ];
+
+describe('isIncompleteArchiveLocation', () => {
+  const archive = 'https://example.com/tools/historic-answers/';
+
+  it('uses the same archive path for the daily shortcut and historic menu', () => {
+    const menu = new URL(archive);
+    const shortcut = new URL(`${archive}${INCOMPLETE_ARCHIVE_HASH}`);
+    expect(shortcut.pathname).toBe(menu.pathname);
+    expect(shortcut.search).toBe(menu.search);
+    expect(isIncompleteArchiveLocation(shortcut)).toBe(true);
+    expect(isIncompleteArchiveLocation(menu)).toBe(false);
+  });
+
+  it('still opens incomplete mode from older query links', () => {
+    expect(isIncompleteArchiveLocation(new URL(`${archive}?incomplete=1`))).toBe(true);
+  });
+});
 
 describe('getHistoricArchiveResultsState', () => {
   it('reports loading before the archive or incomplete progress has arrived', () => {
@@ -63,22 +80,19 @@ describe('getArchiveItemsForView', () => {
     expect(getArchiveItemsForView(items, true, now)).toEqual([puzzle, recentBonus]);
   });
 
-  it('keeps the November 27 board visible on December 27 when its open field has only owned picks', () => {
+  it('keeps boards at the date boundary when they have new picks and hides them once every option is owned', () => {
     const now = new Date('2026-12-27T06:00:00Z');
     const currentBoard = { ...puzzle, date: '2026-12-27', slug: '2026-12-27' };
     const novemberBoard = { ...puzzle, date: '2026-11-27', slug: '2026-11-27' };
     const savedByKey = new Map([[novemberBoard.slug, { ...savedPuzzle, puzzleKey: novemberBoard.slug }]]);
-    const owned = new Set([6, 1000721]);
-    expect(countIncompletePuzzleFields(novemberBoard, savedByKey.get(novemberBoard.slug), pokemon, owned)).toBe(0);
+    const recentBoards = getArchiveItemsForView([currentBoard, novemberBoard], true, now);
+    const listIncompleteBoards = (owned: Set<number>) => recentBoards.filter((entry) => {
+      const fieldsWithNewPokemon = countIncompletePuzzleFields(entry, savedByKey.get(entry.slug), pokemon, owned, now);
+      return showInIncompleteOverview(entry, fieldsWithNewPokemon, true, now);
+    });
 
-    const visible = getArchiveItemsForView([currentBoard, novemberBoard], true, now)
-      .filter((entry) => {
-        const saved = savedByKey.get(entry.slug);
-        const fieldsWithNewPokemon = countIncompletePuzzleFields(entry, saved, pokemon, owned);
-        return showInIncompleteOverview(entry, saved, fieldsWithNewPokemon, now);
-      });
-
-    expect(visible).toEqual([currentBoard, novemberBoard]);
+    expect(listIncompleteBoards(new Set([6]))).toEqual([currentBoard, novemberBoard]);
+    expect(listIncompleteBoards(new Set([6, 1000721]))).toEqual([]);
   });
 
   it('does not cap the full archive at 30 boards', () => {
@@ -89,31 +103,20 @@ describe('getArchiveItemsForView', () => {
   it('detects an incomplete bonus board using its own saved picks', () => {
     const savedByKey = new Map([[recentBonus.slug, { ...savedPuzzle, puzzleKey: recentBonus.slug }]]);
     expect(countIncompletePuzzleFields(recentBonus, savedByKey.get(recentBonus.slug), pokemon, new Set())).toBe(1);
-    expect(countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, new Set())).toBe(0);
+    expect(countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, new Set(), new Date('2026-11-27T12:00:00Z'))).toBe(0);
   });
 });
 
 describe('showInIncompleteOverview', () => {
-  it('includes today even without incomplete fields, including bonus boards', () => {
+  it('shows today to a signed-out visitor at the Eastern calendar boundary', () => {
+    expect(showInIncompleteOverview(puzzle, 0, false, new Date('2026-11-27T04:59:00Z'))).toBe(true);
+    expect(showInIncompleteOverview(puzzle, 0, false, new Date('2026-11-27T05:00:00Z'))).toBe(false);
+  });
+
+  it('requires an open field with new picks for signed-in players', () => {
     const now = new Date('2026-11-26T12:00:00Z');
-    expect(showInIncompleteOverview(puzzle, undefined, 0, now)).toBe(true);
-    expect(showInIncompleteOverview({ ...puzzle, type: 'BONUS', bonus: true }, undefined, 0, now)).toBe(true);
-  });
-
-  it('uses Eastern midnight for boards without started progress', () => {
-    expect(showInIncompleteOverview(puzzle, undefined, 0, new Date('2026-11-27T04:59:00Z'))).toBe(true);
-    expect(showInIncompleteOverview(puzzle, undefined, 0, new Date('2026-11-27T05:00:00Z'))).toBe(false);
-    expect(showInIncompleteOverview(puzzle, savedPuzzle, 1, new Date('2026-11-27T05:00:00Z'))).toBe(true);
-  });
-
-  it('keeps fully confirmed and cleared daily boards out of the incomplete overview', () => {
-    const now = new Date('2026-11-27T12:00:00Z');
-    const completed = {
-      ...savedPuzzle,
-      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
-    };
-    expect(showInIncompleteOverview(puzzle, completed, 0, now)).toBe(false);
-    expect(showInIncompleteOverview(puzzle, { ...savedPuzzle, answers: [] }, 0, now)).toBe(false);
+    expect(showInIncompleteOverview(puzzle, 0, true, now)).toBe(false);
+    expect(showInIncompleteOverview(puzzle, 1, true, now)).toBe(true);
   });
 });
 
@@ -131,8 +134,9 @@ describe('countIncompletePuzzleFields', () => {
   });
 
   it('does not flag unstarted puzzles or puzzles whose picks were cleared', () => {
-    expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set())).toBe(0);
-    expect(countIncompletePuzzleFields(puzzle, { ...savedPuzzle, answers: [] }, pokemon, new Set())).toBe(0);
+    const now = new Date('2026-11-27T12:00:00Z');
+    expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set(), now)).toBe(0);
+    expect(countIncompletePuzzleFields(puzzle, { ...savedPuzzle, answers: [] }, pokemon, new Set(), now)).toBe(0);
   });
 
   it('includes an unstarted recent bonus board with new Pokémon in the incomplete overview', () => {
@@ -141,8 +145,8 @@ describe('countIncompletePuzzleFields', () => {
     const fields = countIncompletePuzzleFields(bonusPuzzle, undefined, pokemon, new Set());
     expect(fields).toBe(2);
     expect(getArchiveItemsForView([puzzle, bonusPuzzle], true, now)
-      .filter((entry) => showInIncompleteOverview(entry, undefined,
-        countIncompletePuzzleFields(entry, undefined, pokemon, new Set()), now)))
+      .filter((entry) => showInIncompleteOverview(entry,
+        countIncompletePuzzleFields(entry, undefined, pokemon, new Set(), now), true, now)))
       .toEqual([bonusPuzzle]);
   });
 

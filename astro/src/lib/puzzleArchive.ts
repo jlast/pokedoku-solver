@@ -1,5 +1,11 @@
 import type { Constraint } from "../../../lib/shared/filters";
 
+export const INCOMPLETE_ARCHIVE_HASH = "#incomplete";
+
+export function isIncompleteArchiveLocation(location: Pick<URL, "hash" | "search">): boolean {
+  return location.hash === INCOMPLETE_ARCHIVE_HASH || new URLSearchParams(location.search).get("incomplete") === "1";
+}
+
 export interface ArchiveFeaturedPick {
   id: number;
   formId?: number;
