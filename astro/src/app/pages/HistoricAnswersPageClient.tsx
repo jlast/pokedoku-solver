@@ -16,7 +16,7 @@ import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings"
 import { createBoardUserDexActions } from "../lib/boardUserDex";
 import { getUnownedPokemon } from "../lib/pokemonGrid";
 import { buildPersonalizedRemainingGroupScoreMap } from "../lib/todayBoard";
-import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
+import { countIncompletePuzzleFields, countPossiblePokedexEntries, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
@@ -190,12 +190,11 @@ export function HistoricAnswersPageClient() {
   }, [archiveAttempt, isLoggedIn, setUserDex]);
 
   const ownedPokemonKeyIds = useMemo(() => new Set(userDex?.caughtPokemonKeyIds ?? []), [userDex]);
+  const remainingPokemon = useMemo(() => getUnownedPokemon(pokemon, ownedPokemonKeyIds), [ownedPokemonKeyIds, pokemon]);
   const remainingGroupScoreByKeyId = useMemo(() => {
-    if (!incompleteOnly || progressStatus !== "ready") return undefined;
-    const remainingPokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
-    if (remainingPokemon.length === 0) return undefined;
+    if (!incompleteOnly || progressStatus !== "ready" || remainingPokemon.length === 0) return undefined;
     return buildPersonalizedRemainingGroupScoreMap({ pokemon, remainingPokemon });
-  }, [incompleteOnly, ownedPokemonKeyIds, pokemon, progressStatus]);
+  }, [incompleteOnly, pokemon, progressStatus, remainingPokemon]);
   const sharedUserDex = { userDex, updateUserDex, remainingGroupScoreByKeyId };
 
   const incompleteFieldCounts = useMemo(() => {
@@ -240,6 +239,10 @@ export function HistoricAnswersPageClient() {
     progressError ? "error" : archive.status, isLoadingProgress, filteredItems.length,
   );
   const resultsReady = resultsState === "results" || resultsState === "empty";
+  const possiblePokedexEntries = useMemo(() => {
+    if (!incompleteOnly || !isLoggedIn || !resultsReady) return null;
+    return countPossiblePokedexEntries(filteredItems, savedPuzzles, remainingPokemon);
+  }, [filteredItems, incompleteOnly, isLoggedIn, remainingPokemon, resultsReady, savedPuzzles]);
   const hasActiveFilters = incompleteOnly || filter !== "all" || query.trim().length > 0;
   const visibleItems = incompleteOnly ? filteredItems : filteredItems.slice(0, visibleCount);
   const hasMoreItems = resultsReady && visibleItems.length < filteredItems.length;
@@ -327,10 +330,15 @@ export function HistoricAnswersPageClient() {
             </div>
 
             {resultsReady ? (
-              <div className="text-sm text-[var(--text)] lg:text-right">
+              <div className="text-sm text-[var(--text)] lg:text-right" aria-live="polite">
                 <strong className="text-[var(--text-h)]">
                   {getResultSummary(filteredItems.length, items.length, hasActiveFilters)}
                 </strong>
+                {possiblePokedexEntries !== null ? (
+                  <span className="block">
+                    {possiblePokedexEntries} possible Pokédex {possiblePokedexEntries === 1 ? "entry" : "entries"}
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </div>
