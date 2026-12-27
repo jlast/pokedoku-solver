@@ -20,6 +20,10 @@ export function getPokemonKeyId(pokemon: Pokemon): number {
   return pokemon.formId ?? pokemon.id;
 }
 
+export function getUnownedPokemon(pokemon: Pokemon[], ownedKeyIds: ReadonlySet<number>): Pokemon[] {
+  return pokemon.filter((entry) => !ownedKeyIds.has(getPokemonKeyId(entry)));
+}
+
 export function compareByHardest(a: Pokemon, b: Pokemon): number {
   const aDifficulty = a.dexDifficulty ? DIFFICULTY_RANK[a.dexDifficulty] ?? -1 : -1;
   const bDifficulty = b.dexDifficulty ? DIFFICULTY_RANK[b.dexDifficulty] ?? -1 : -1;

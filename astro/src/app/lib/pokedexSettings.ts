@@ -13,9 +13,13 @@ export function getApiBaseUrl(): string | null {
   return baseUrl;
 }
 
-export async function loadPokedexSettingsState(token: string, apiBaseUrl: string): Promise<LoadedPokedexSettingsState> {
+export async function loadPokedexSettingsState(
+  token: string,
+  apiBaseUrl: string,
+  includeUserDex = true,
+): Promise<LoadedPokedexSettingsState> {
   const [userDex, settings] = await Promise.all([
-    getRemoteUserDex({ token, apiBaseUrl }),
+    includeUserDex ? getRemoteUserDex({ token, apiBaseUrl }) : null,
     getRemoteSettings({ token, apiBaseUrl }),
   ]);
 

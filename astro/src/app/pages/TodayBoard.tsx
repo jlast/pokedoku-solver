@@ -20,7 +20,8 @@ import {
   saveMyPokedexFilterPreference,
   saveSpoilerModePreference,
 } from '../lib/pokedexSettings';
-import { getPokemonKeyId } from '../lib/pokemonGrid';
+import type { SharedBoardUserDex } from '../lib/boardUserDex';
+import { getPokemonKeyId, getUnownedPokemon } from '../lib/pokemonGrid';
 import {
   buildPersonalizedRemainingGroupScoreMap,
   buildFallbackOwnedCells,
@@ -129,12 +130,14 @@ export function TodayBoard({
   showRecommendations = true,
   compact = false,
   returnToTodayAfterLogin = false,
+  sharedUserDex,
   onPuzzleSaved,
 }: {
   puzzle: TodayPuzzle;
   showRecommendations?: boolean;
   compact?: boolean;
   returnToTodayAfterLogin?: boolean;
+  sharedUserDex?: SharedBoardUserDex;
   onPuzzleSaved?: (puzzle: UserPuzzlePayload) => void;
 }) {
   const loginHref = getLoginPageHref(returnToTodayAfterLogin);
@@ -149,13 +152,17 @@ export function TodayBoard({
     selectedCell: null,
   }));
   const [suggestedPokemonKeys, setSuggestedPokemonKeys] = useState<(string | null)[][]>(() => createEmptyKeyGrid(gridSize));
-  const [showMissingOnly, setShowMissingOnly] = useState<boolean>(() => isLoggedIn);
+  const [showMissingOnlyPreference, setShowMissingOnly] = useState<boolean>(() => isLoggedIn);
   const [isSavingFilterPreference, setIsSavingFilterPreference] = useState(false);
   const [isSavingSpoilerPreference, setIsSavingSpoilerPreference] = useState(false);
   const [isMarkingOwned, setIsMarkingOwned] = useState(false);
   const [isUndoingMarkOwned, setIsUndoingMarkOwned] = useState(false);
-  const [caughtSet, setCaughtSet] = useState<Set<number>>(new Set<number>());
-  const [remoteUserDex, setRemoteUserDex] = useState<UserDexPayload | null>(null);
+  const [localUserDex, setLocalUserDex] = useState<UserDexPayload | null>(null);
+  const hasSharedUserDex = Boolean(sharedUserDex);
+  const remoteUserDex = sharedUserDex ? sharedUserDex.userDex ?? null : localUserDex;
+  const showMissingOnly = hasSharedUserDex ? isLoggedIn : showMissingOnlyPreference;
+  const remainingGroupScoreByKeyId = sharedUserDex?.remainingGroupScoreByKeyId;
+  const caughtSet = useMemo(() => new Set(remoteUserDex?.caughtPokemonKeyIds ?? []), [remoteUserDex]);
   const [undoMarkOwnedState, setUndoMarkOwnedState] = useState<UndoMarkOwnedState | null>(null);
   const [isFilterPanelCollapsed, setIsFilterPanelCollapsed] = useState(false);
   const [isSavingFilterPanelCollapsedPreference, setIsSavingFilterPanelCollapsedPreference] = useState(false);
@@ -192,7 +199,7 @@ export function TodayBoard({
 
       try {
         const [pokedexSettingsResult, savedPuzzleResult] = await Promise.allSettled([
-          loadPokedexSettingsState(token, apiBaseUrl),
+          loadPokedexSettingsState(token, apiBaseUrl, !hasSharedUserDex),
           getRemoteUserPuzzle({ token, apiBaseUrl, puzzleKey }),
         ]);
         if (isCancelled) return;
@@ -200,8 +207,7 @@ export function TodayBoard({
         if (pokedexSettingsResult.status === 'fulfilled') {
           const { userDex, myPokedexFilter, spoilerModeEnabled, collapsePokedexAnswerFilters } = pokedexSettingsResult.value;
           if (userDex) {
-            setCaughtSet(new Set(userDex.caughtPokemonKeyIds));
-            setRemoteUserDex(userDex);
+            setLocalUserDex(userDex);
             setUndoMarkOwnedState(null);
           }
           if (myPokedexFilter !== null) {
@@ -233,23 +239,24 @@ export function TodayBoard({
     return () => {
       isCancelled = true;
     };
-  }, [gridSize, isLoggedIn, puzzleKey]);
+  }, [gridSize, hasSharedUserDex, isLoggedIn, puzzleKey]);
 
   const pokemonPool = useMemo(() => {
     if (!showMissingOnly) return pokemon;
-    return pokemon.filter((entry) => !caughtSet.has(getPokemonKeyId(entry)));
-  }, [caughtSet, pokemon, showMissingOnly]);
+    if (hasSharedUserDex && !remoteUserDex) return [];
+    return getUnownedPokemon(pokemon, caughtSet);
+  }, [caughtSet, hasSharedUserDex, pokemon, remoteUserDex, showMissingOnly]);
 
   const personalizedRemainingGroupScoreByKeyId = useMemo(() => {
     if (!isLoggedIn || !showMissingOnly || pokemon.length === 0 || pokemonPool.length === 0) {
       return undefined;
     }
 
-    return buildPersonalizedRemainingGroupScoreMap({
+    return remainingGroupScoreByKeyId ?? buildPersonalizedRemainingGroupScoreMap({
       pokemon,
       remainingPokemon: pokemonPool,
     });
-  }, [isLoggedIn, pokemon, pokemonPool, showMissingOnly]);
+  }, [isLoggedIn, pokemon, pokemonPool, remainingGroupScoreByKeyId, showMissingOnly]);
 
   useEffect(() => {
     if (pokemon.length === 0) return;
@@ -358,6 +365,8 @@ export function TodayBoard({
   }, [grid.colConstraints, grid.rowConstraints, gridSize, pokemonPool]);
 
   const totalSwapOptionCounts = useMemo(() => {
+    if (hasSharedUserDex) return undefined;
+
     const result: number[][] = Array.from({ length: gridSize }, () => Array.from({ length: gridSize }, () => 0));
 
     for (let row = 0; row < gridSize; row++) {
@@ -369,7 +378,7 @@ export function TodayBoard({
     }
 
     return result;
-  }, [grid.colConstraints, grid.rowConstraints, gridSize, pokemon]);
+  }, [grid.colConstraints, grid.rowConstraints, gridSize, hasSharedUserDex, pokemon]);
 
   function handleCellClick(row: number, col: number, anchorElement?: HTMLDivElement | null) {
     const cellKey = getCellKey(row, col);
@@ -464,8 +473,7 @@ export function TodayBoard({
       const didSave = await saveCaughtPokemonPayload(token, apiBaseUrl, nextPayload);
       if (!didSave) return;
 
-      setCaughtSet(mergedSet);
-      setRemoteUserDex(nextPayload);
+      setLocalUserDex(nextPayload);
       setUndoMarkOwnedState({
         previousUserDex: remoteUserDex,
         addedCount: ownedIds.filter((id) => !caughtSet.has(id)).length,
@@ -494,8 +502,7 @@ export function TodayBoard({
       if (!didSave) return;
 
       const restoredCount = undoMarkOwnedState.addedCount;
-      setCaughtSet(new Set(undoMarkOwnedState.previousUserDex.caughtPokemonKeyIds));
-      setRemoteUserDex(undoMarkOwnedState.previousUserDex);
+      setLocalUserDex(undoMarkOwnedState.previousUserDex);
       setUndoMarkOwnedState(null);
       trackEvent('dex_state_update', {
         page_name: 'today',
@@ -513,48 +520,38 @@ export function TodayBoard({
     if (!remoteUserDex || isMarkingOwned || isUndoingMarkOwned) return;
 
     const pokemonKeyId = getPokemonKeyId(pokemon);
-    const nextCaughtSet = new Set(caughtSet);
-    const nextShinySet = new Set(remoteUserDex.shinyPokemonKeyIds);
+    function updatedDex(current: UserDexPayload): UserDexPayload {
+      const nextCaughtSet = new Set(current.caughtPokemonKeyIds);
+      const nextShinySet = new Set(current.shinyPokemonKeyIds);
 
-    if (options.owned === true) {
-      nextCaughtSet.add(pokemonKeyId);
+      if (options.owned === true) {
+        nextCaughtSet.add(pokemonKeyId);
+      }
+
+      if (options.owned === false) {
+        nextCaughtSet.delete(pokemonKeyId);
+        nextShinySet.delete(pokemonKeyId);
+      }
+
+      if (options.shiny) {
+        nextCaughtSet.add(pokemonKeyId);
+        nextShinySet.add(pokemonKeyId);
+      }
+
+      return {
+        ...current,
+        caughtPokemonKeyIds: Array.from(nextCaughtSet).sort((a, b) => a - b),
+        shinyPokemonKeyIds: Array.from(nextShinySet).sort((a, b) => a - b),
+        updatedAt: new Date().toISOString(),
+      };
     }
 
-    if (options.owned === false) {
-      nextCaughtSet.delete(pokemonKeyId);
-      nextShinySet.delete(pokemonKeyId);
-    }
-
-    if (options.shiny) {
-      nextCaughtSet.add(pokemonKeyId);
-      nextShinySet.add(pokemonKeyId);
-    }
-
-    const nextPayload: UserDexPayload = {
-      caughtPokemonKeyIds: Array.from(nextCaughtSet).sort((a, b) => a - b),
-      shinyPokemonKeyIds: Array.from(nextShinySet).sort((a, b) => a - b),
-      unlockedPrestigeLevelIndex: remoteUserDex.unlockedPrestigeLevelIndex,
-      updatedAt: new Date().toISOString(),
-    };
-
-    setCaughtSet(nextCaughtSet);
-    setRemoteUserDex(nextPayload);
     setUndoMarkOwnedState(null);
+    const savedUserDex = sharedUserDex
+      ? await sharedUserDex.updateUserDex(updatedDex)
+      : await saveLocalUserDex(remoteUserDex, updatedDex(remoteUserDex));
 
-    const token = await getValidSessionIdToken();
-    const apiBaseUrl = getApiBaseUrl();
-    if (!token || !apiBaseUrl) {
-      setCaughtSet(new Set(remoteUserDex.caughtPokemonKeyIds));
-      setRemoteUserDex(remoteUserDex);
-      return;
-    }
-
-    const didSave = await saveCaughtPokemonPayload(token, apiBaseUrl, nextPayload);
-    if (!didSave) {
-      setCaughtSet(new Set(remoteUserDex.caughtPokemonKeyIds));
-      setRemoteUserDex(remoteUserDex);
-      return;
-    }
+    if (!savedUserDex) return;
 
     trackEvent('dex_state_update', {
       page_name: 'today',
@@ -562,10 +559,23 @@ export function TodayBoard({
       target: 'pokemon',
       value: pokemon.name,
       pokemon_key_id: pokemonKeyId,
-      caught: nextCaughtSet.has(pokemonKeyId),
-      shiny: nextShinySet.has(pokemonKeyId),
+      caught: savedUserDex.caughtPokemonKeyIds.includes(pokemonKeyId),
+      shiny: savedUserDex.shinyPokemonKeyIds.includes(pokemonKeyId),
     });
+  }
 
+  async function saveLocalUserDex(previous: UserDexPayload, next: UserDexPayload): Promise<UserDexPayload | null> {
+    setLocalUserDex(next);
+    try {
+      const token = await getValidSessionIdToken();
+      const apiBaseUrl = getApiBaseUrl();
+      if (token && apiBaseUrl && await saveCaughtPokemonPayload(token, apiBaseUrl, next)) {
+        return next;
+      }
+    } catch {}
+
+    setLocalUserDex((current) => current === next ? previous : current);
+    return null;
   }
 
   async function markSelectedPokemonOwned(pokemon: Pokemon) {
@@ -701,6 +711,14 @@ export function TodayBoard({
     return <div className={`${compact ? 'min-h-48' : 'min-h-screen'} p-5 text-center`}><p>Loading Pokemon data...</p></div>;
   }
 
+  if (sharedUserDex && isLoggedIn && !remoteUserDex) {
+    return (
+      <p className="p-3 text-center text-sm text-[var(--text)]">
+        {sharedUserDex.userDex === undefined ? 'Loading your Pokédex…' : 'Could not load your Pokédex.'}
+      </p>
+    );
+  }
+
   return (
       <div className="flex flex-col items-center">
        {compact ? null : isLoggedIn ? (
@@ -825,6 +843,8 @@ export function TodayBoard({
           ownedPokemonKeyIds={caughtSet}
           shinyPokemonKeyIds={new Set(remoteUserDex?.shinyPokemonKeyIds ?? [])}
           showOwnershipState={showMissingOnly}
+          hideOwnedOptions={hasSharedUserDex && showMissingOnly}
+          allowShowingOwnedOptions={hasSharedUserDex}
           anchorElement={selectedCellAnchorElement}
           onClose={() => {
             setGrid((prev) => ({ ...prev, selectedCell: null }));

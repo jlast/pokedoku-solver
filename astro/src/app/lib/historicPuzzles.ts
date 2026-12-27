@@ -2,7 +2,7 @@ import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { matchesConstraint } from '../../../../lib/shared/filters';
 import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { getPokemonKeyId } from './pokemonGrid';
+import { getUnownedPokemon } from './pokemonGrid';
 
 function getPokedokuDate(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -14,8 +14,25 @@ export function isTodaysArchivePuzzle(puzzle: Pick<ArchivePuzzle, 'date'>, now =
   return puzzle.date === getPokedokuDate(now);
 }
 
-export function showInIncompleteOverview(puzzle: ArchivePuzzle, incompleteFields: number, now = new Date()): boolean {
-  return incompleteFields > 0 || isTodaysArchivePuzzle(puzzle, now);
+function getConfirmedCells(puzzle: ArchivePuzzle, savedPuzzle: UserPuzzlePayload | undefined): Set<string> {
+  return new Set((savedPuzzle?.answers ?? [])
+    .filter(({ row, col }) => (
+      row >= 0 && row < puzzle.rowConstraints.length
+      && col >= 0 && col < puzzle.colConstraints.length
+    ))
+    .map(({ row, col }) => `${row}-${col}`));
+}
+
+export function showInIncompleteOverview(
+  puzzle: ArchivePuzzle,
+  savedPuzzle: UserPuzzlePayload | undefined,
+  fieldsWithNewPokemon: number,
+  now = new Date(),
+): boolean {
+  if (fieldsWithNewPokemon > 0 || isTodaysArchivePuzzle(puzzle, now)) return true;
+
+  const confirmedFields = getConfirmedCells(puzzle, savedPuzzle).size;
+  return confirmedFields > 0 && confirmedFields < puzzle.rowConstraints.length * puzzle.colConstraints.length;
 }
 
 export function getRecentArchiveItems(items: ArchivePuzzle[], now = new Date()): ArchivePuzzle[] {
@@ -36,10 +53,10 @@ export function countIncompletePuzzleFields(
   pokemon: Pokemon[],
   ownedPokemonKeyIds: Set<number>,
 ): number {
-  if (!savedPuzzle?.answers.length && !isBonusPuzzle(puzzle)) return 0;
+  const confirmedCells = getConfirmedCells(puzzle, savedPuzzle);
+  if (confirmedCells.size === 0 && !isBonusPuzzle(puzzle)) return 0;
 
-  const confirmedCells = new Set((savedPuzzle?.answers ?? []).map(({ row, col }) => `${row}-${col}`));
-  const availablePokemon = pokemon.filter((entry) => !ownedPokemonKeyIds.has(getPokemonKeyId(entry)));
+  const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
   return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
     total + puzzle.colConstraints.filter((colConstraint, col) => (
       !confirmedCells.has(`${row}-${col}`)

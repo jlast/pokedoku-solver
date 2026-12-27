@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { getRemoteUserDex, getRemoteUserPuzzles, type UserPuzzlePayload } from "@pokedoku-helper/user-api-client";
+import { getRemoteUserDex, getRemoteUserPuzzles, type UserDexPayload, type UserPuzzlePayload } from "@pokedoku-helper/user-api-client";
 import { trackEvent } from "../../../../lib/browser/analytics";
 import { formatDate } from "../../../../lib/shared/utils";
 import { getCategoryOptionSlug, type Pokemon } from "@pokedoku-helper/shared-types";
@@ -11,7 +11,10 @@ import { DifficultyBadge } from "../components/today-board-suggestions/Difficult
 import type { ArchivePuzzle } from "../../lib/puzzleArchive";
 import { getPuzzleArchiveHref, isBonusPuzzle } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
-import { getApiBaseUrl } from "../lib/pokedexSettings";
+import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings";
+import { createBoardUserDexActions } from "../lib/boardUserDex";
+import { getUnownedPokemon } from "../lib/pokemonGrid";
+import { buildPersonalizedRemainingGroupScoreMap } from "../lib/todayBoard";
 import { countIncompletePuzzleFields, getArchiveItemsForView, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
@@ -59,11 +62,14 @@ export function HistoricAnswersPageClient() {
   const [filter, setFilter] = useState<PuzzleFilter>("all");
   const [isArchiveLoading, setIsArchiveLoading] = useState(true);
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  const [savedPuzzleKeys, setSavedPuzzleKeys] = useState<Set<string>>(new Set());
-  const [savedPuzzles, setSavedPuzzles] = useState<UserPuzzlePayload[]>([]);
+  const [savedPuzzles, setSavedPuzzles] = useState<Map<string, UserPuzzlePayload>>(() => new Map());
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
-  const [ownedPokemonKeyIds, setOwnedPokemonKeyIds] = useState<Set<number>>(new Set());
-  const [hasUserDex, setHasUserDex] = useState(false);
+  const [userDex, setUserDexState] = useState<UserDexPayload | null>();
+  const [{ setUserDex, updateUserDex }] = useState(() => createBoardUserDexActions(async (nextUserDex) => {
+    const token = await getValidSessionIdToken();
+    const apiBaseUrl = getApiBaseUrl();
+    return token && apiBaseUrl ? saveCaughtPokemonPayload(token, apiBaseUrl, nextUserDex) : false;
+  }, setUserDexState));
   const [incompleteOnly, setIncompleteOnly] = useState(() => (
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("incomplete") === "1"
   ));
@@ -121,50 +127,59 @@ export function HistoricAnswersPageClient() {
       const apiBaseUrl = getApiBaseUrl();
       if (!token || !apiBaseUrl) return;
 
-      const [savedPuzzles, userDex, pokemonResponse] = await Promise.all([
+      const [savedPuzzlesResult, userDexResult, pokemonResult] = await Promise.allSettled([
         getRemoteUserPuzzles({ token, apiBaseUrl }),
         getRemoteUserDex({ token, apiBaseUrl }),
-        fetch(`${import.meta.env.BASE_URL}data/pokemon.json`),
+        fetch(`${import.meta.env.BASE_URL}data/pokemon.json`)
+          .then((response) => response.ok ? response.json() as Promise<Pokemon[]> : []),
       ]);
-      const pokemonData = pokemonResponse.ok ? await pokemonResponse.json() as Pokemon[] : [];
       if (!active) return;
 
-      setPokemon(pokemonData);
-      if (userDex) {
-        setOwnedPokemonKeyIds(new Set(userDex.caughtPokemonKeyIds));
-        setHasUserDex(true);
+      if (pokemonResult.status === "fulfilled") setPokemon(pokemonResult.value);
+      if (userDexResult.status === "fulfilled" && userDexResult.value) setUserDex(userDexResult.value);
+      if (savedPuzzlesResult.status === "fulfilled" && savedPuzzlesResult.value) {
+        setSavedPuzzles(new Map(savedPuzzlesResult.value.map((puzzle) => [puzzle.puzzleKey, puzzle])));
       }
-      if (savedPuzzles) {
-        setSavedPuzzles(savedPuzzles);
-        setSavedPuzzleKeys(new Set(savedPuzzles.filter((puzzle) => puzzle.answers.length > 0).map((puzzle) => puzzle.puzzleKey)));
-      }
-    })().catch(() => {});
+    })().catch(() => {}).finally(() => {
+      if (active) setUserDexState((current) => current ?? null);
+    });
 
     return () => {
       active = false;
     };
-  }, [isLoggedIn]);
+  }, [isLoggedIn, setUserDex]);
+
+  const ownedPokemonKeyIds = useMemo(() => new Set(userDex?.caughtPokemonKeyIds ?? []), [userDex]);
+  const remainingGroupScoreByKeyId = useMemo(() => {
+    if (!incompleteOnly || !userDex || pokemon.length === 0) return undefined;
+    const remainingPokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
+    if (remainingPokemon.length === 0) return undefined;
+    return buildPersonalizedRemainingGroupScoreMap({ pokemon, remainingPokemon });
+  }, [incompleteOnly, ownedPokemonKeyIds, pokemon, userDex]);
+  const sharedUserDex = { userDex, updateUserDex, remainingGroupScoreByKeyId };
 
   const incompleteFieldCounts = useMemo(() => {
-    if (!hasUserDex) return new Map<string, number>();
-    const savedByKey = new Map(savedPuzzles.map((puzzle) => [puzzle.puzzleKey, puzzle]));
+    if (!userDex) return new Map<string, number>();
     return new Map(getRecentArchiveItems(items).map((puzzle) => [
       puzzle.slug,
-      countIncompletePuzzleFields(puzzle, savedByKey.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
+      countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
     ]));
-  }, [hasUserDex, items, ownedPokemonKeyIds, pokemon, savedPuzzles]);
+  }, [items, ownedPokemonKeyIds, pokemon, savedPuzzles, userDex]);
 
   const filteredItems = useMemo(() => {
     const normalizedQuery = deferredQuery.trim().toLowerCase();
+    const now = new Date();
 
-    return getArchiveItemsForView(items, incompleteOnly).filter((puzzle) => {
-      if (incompleteOnly && !showInIncompleteOverview(puzzle, incompleteFieldCounts.get(puzzle.slug) ?? 0)) return false;
+    return getArchiveItemsForView(items, incompleteOnly, now).filter((puzzle) => {
+      if (incompleteOnly && !showInIncompleteOverview(
+        puzzle, savedPuzzles.get(puzzle.slug), incompleteFieldCounts.get(puzzle.slug) ?? 0, now,
+      )) return false;
       if (filter === "regular" && isBonusPuzzle(puzzle)) return false;
       if (filter === "bonus" && !isBonusPuzzle(puzzle)) return false;
       if (!normalizedQuery) return true;
       return getSearchText(puzzle).includes(normalizedQuery);
     });
-  }, [deferredQuery, filter, incompleteFieldCounts, incompleteOnly, items]);
+  }, [deferredQuery, filter, incompleteFieldCounts, incompleteOnly, items, savedPuzzles]);
 
   const summary = useMemo(() => {
     const bonusCount = items.filter((item) => isBonusPuzzle(item)).length;
@@ -288,7 +303,7 @@ export function HistoricAnswersPageClient() {
         ) : null}
 
         {visibleItems.map((puzzle) => {
-          const hasSavedPuzzle = savedPuzzleKeys.has(puzzle.slug);
+          const hasSavedPuzzle = Boolean(savedPuzzles.get(puzzle.slug)?.answers.length);
           const incompleteFields = incompleteFieldCounts.get(puzzle.slug) ?? 0;
 
           if (incompleteOnly) {
@@ -297,11 +312,9 @@ export function HistoricAnswersPageClient() {
                 key={puzzle.slug}
                 puzzle={puzzle}
                 incompleteFields={incompleteFields}
+                sharedUserDex={sharedUserDex}
                 onPuzzleSaved={(savedPuzzle) => {
-                  setSavedPuzzleKeys((current) => new Set([...current, savedPuzzle.puzzleKey]));
-                  setSavedPuzzles((current) => current.some((entry) => entry.puzzleKey === savedPuzzle.puzzleKey)
-                    ? current.map((entry) => entry.puzzleKey === savedPuzzle.puzzleKey ? savedPuzzle : entry)
-                    : [...current, savedPuzzle]);
+                  setSavedPuzzles((current) => new Map(current).set(savedPuzzle.puzzleKey, savedPuzzle));
                 }}
               />
             );

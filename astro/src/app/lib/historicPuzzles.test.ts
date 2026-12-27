@@ -46,17 +46,22 @@ describe('getArchiveItemsForView', () => {
     expect(getArchiveItemsForView(items, true, now)).toEqual([puzzle, recentBonus]);
   });
 
-  it('shows an incomplete daily board from 30 days ago alongside the current board', () => {
-    const now = new Date('2026-12-26T12:00:00Z');
-    const currentBoard = { ...puzzle, date: '2026-12-26', slug: '2026-12-26' };
-    const savedByKey = new Map([[savedPuzzle.puzzleKey, savedPuzzle]]);
-    const visible = getArchiveItemsForView([currentBoard, puzzle], true, now)
+  it('keeps the November 27 board visible on December 27 when its open field has only owned picks', () => {
+    const now = new Date('2026-12-27T06:00:00Z');
+    const currentBoard = { ...puzzle, date: '2026-12-27', slug: '2026-12-27' };
+    const novemberBoard = { ...puzzle, date: '2026-11-27', slug: '2026-11-27' };
+    const savedByKey = new Map([[novemberBoard.slug, { ...savedPuzzle, puzzleKey: novemberBoard.slug }]]);
+    const owned = new Set([6, 1000721]);
+    expect(countIncompletePuzzleFields(novemberBoard, savedByKey.get(novemberBoard.slug), pokemon, owned)).toBe(0);
+
+    const visible = getArchiveItemsForView([currentBoard, novemberBoard], true, now)
       .filter((entry) => {
-        const openFields = countIncompletePuzzleFields(entry, savedByKey.get(entry.slug), pokemon, new Set());
-        return showInIncompleteOverview(entry, openFields, now);
+        const saved = savedByKey.get(entry.slug);
+        const fieldsWithNewPokemon = countIncompletePuzzleFields(entry, saved, pokemon, owned);
+        return showInIncompleteOverview(entry, saved, fieldsWithNewPokemon, now);
       });
 
-    expect(visible).toEqual([currentBoard, puzzle]);
+    expect(visible).toEqual([currentBoard, novemberBoard]);
   });
 
   it('does not cap the full archive at 30 boards', () => {
@@ -74,14 +79,24 @@ describe('getArchiveItemsForView', () => {
 describe('showInIncompleteOverview', () => {
   it('includes today even without incomplete fields, including bonus boards', () => {
     const now = new Date('2026-11-26T12:00:00Z');
-    expect(showInIncompleteOverview(puzzle, 0, now)).toBe(true);
-    expect(showInIncompleteOverview({ ...puzzle, type: 'BONUS', bonus: true }, 0, now)).toBe(true);
+    expect(showInIncompleteOverview(puzzle, undefined, 0, now)).toBe(true);
+    expect(showInIncompleteOverview({ ...puzzle, type: 'BONUS', bonus: true }, undefined, 0, now)).toBe(true);
   });
 
-  it('uses Eastern midnight and requires incomplete fields for older boards', () => {
-    expect(showInIncompleteOverview(puzzle, 0, new Date('2026-11-27T04:59:00Z'))).toBe(true);
-    expect(showInIncompleteOverview(puzzle, 0, new Date('2026-11-27T05:00:00Z'))).toBe(false);
-    expect(showInIncompleteOverview(puzzle, 1, new Date('2026-11-27T05:00:00Z'))).toBe(true);
+  it('uses Eastern midnight for boards without started progress', () => {
+    expect(showInIncompleteOverview(puzzle, undefined, 0, new Date('2026-11-27T04:59:00Z'))).toBe(true);
+    expect(showInIncompleteOverview(puzzle, undefined, 0, new Date('2026-11-27T05:00:00Z'))).toBe(false);
+    expect(showInIncompleteOverview(puzzle, savedPuzzle, 1, new Date('2026-11-27T05:00:00Z'))).toBe(true);
+  });
+
+  it('keeps fully confirmed and cleared daily boards out of the incomplete overview', () => {
+    const now = new Date('2026-11-27T12:00:00Z');
+    const completed = {
+      ...savedPuzzle,
+      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
+    };
+    expect(showInIncompleteOverview(puzzle, completed, 0, now)).toBe(false);
+    expect(showInIncompleteOverview(puzzle, { ...savedPuzzle, answers: [] }, 0, now)).toBe(false);
   });
 });
 
@@ -109,7 +124,7 @@ describe('countIncompletePuzzleFields', () => {
     const fields = countIncompletePuzzleFields(bonusPuzzle, undefined, pokemon, new Set());
     expect(fields).toBe(2);
     expect(getArchiveItemsForView([puzzle, bonusPuzzle], true, now)
-      .filter((entry) => showInIncompleteOverview(entry,
+      .filter((entry) => showInIncompleteOverview(entry, undefined,
         countIncompletePuzzleFields(entry, undefined, pokemon, new Set()), now)))
       .toEqual([bonusPuzzle]);
   });
