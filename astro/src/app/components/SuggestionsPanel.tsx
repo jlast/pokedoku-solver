@@ -93,7 +93,6 @@ interface SuggestionsPanelProps {
   shinyPokemonKeyIds?: Set<number>;
   showOwnershipState?: boolean;
   hideOwnedOptions?: boolean;
-  allowShowingOwnedOptions?: boolean;
   anchorElement?: HTMLElement | null;
   onClose?: () => void;
   onSelect: (pokemon: Pokemon) => void;
@@ -112,7 +111,6 @@ export function SuggestionsPanel({
   shinyPokemonKeyIds,
   showOwnershipState = true,
   hideOwnedOptions = false,
-  allowShowingOwnedOptions = false,
   anchorElement: _anchorElement,
   onClose,
   onSelect,
@@ -127,8 +125,6 @@ export function SuggestionsPanel({
     new Map(),
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [showOwnedOptions, setShowOwnedOptions] = useState(false);
-  const filterOwnedOptions = hideOwnedOptions && !showOwnedOptions;
   const [sortBy, setSortBy] = useState<SortBy>(() => {
     if (typeof window !== 'undefined') {
       const savedSort = localStorage.getItem('pokedoku-sort');
@@ -212,7 +208,7 @@ export function SuggestionsPanel({
   const displayedPokemon = useMemo(() => {
     if (!ownedPokemonKeyIds || !showOwnershipState) return sortedPokemon;
 
-    if (filterOwnedOptions) {
+    if (hideOwnedOptions) {
       return getUnownedPokemon(sortedPokemon, ownedPokemonKeyIds);
     }
 
@@ -228,7 +224,7 @@ export function SuggestionsPanel({
     }
 
     return [...unowned, ...owned];
-  }, [filterOwnedOptions, ownedPokemonKeyIds, showOwnershipState, sortedPokemon]);
+  }, [hideOwnedOptions, ownedPokemonKeyIds, showOwnershipState, sortedPokemon]);
 
   const visiblePokemon = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -263,8 +259,6 @@ export function SuggestionsPanel({
     };
   }, [ownedPokemonKeyIds, possiblePokemon, showOwnershipState]);
 
-  const canShowOwnedOptions = allowShowingOwnedOptions && hideOwnedOptions && headerCounts.owned > 0;
-
   const optionsSummary = useMemo(() => {
     if (!showOwnershipState || !ownedPokemonKeyIds) return null;
 
@@ -292,7 +286,7 @@ export function SuggestionsPanel({
           <div className="flex flex-col gap-1.5 md:gap-2">
             <div className="flex items-start justify-between gap-3">
               <span className="inline-flex min-w-0 flex-col text-left">
-                <span className="text-base font-semibold text-[var(--text-h)] md:text-[1.05rem]">{allowShowingOwnedOptions && filterOwnedOptions ? headerCounts.unowned : headerCounts.total} Pokemon</span>
+                <span className="text-base font-semibold text-[var(--text-h)] md:text-[1.05rem]">{headerCounts.total} Pokemon</span>
                 {showOwnershipState ? (
                   <span className="mt-0.5 text-xs font-medium text-[var(--text)] md:text-xs">
                     {headerCounts.unowned} unowned, {headerCounts.owned} owned
@@ -366,16 +360,6 @@ export function SuggestionsPanel({
                 </div>
               ) : null}
             </div>
-            {panelMode === 'options' && canShowOwnedOptions ? (
-              <button
-                type="button"
-                aria-pressed={showOwnedOptions}
-                className="self-start cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] aria-pressed:border-[var(--accent-border)] aria-pressed:bg-[var(--accent-bg)]"
-                onClick={() => setShowOwnedOptions((current) => !current)}
-              >
-                Show owned Pokémon
-              </button>
-            ) : null}
           </div>
         </div>
         <div className={`min-h-0 pt-2.5 md:flex-1 md:overflow-y-auto md:pt-3 ${panelMode === 'options' ? 'flex-1 overflow-y-auto' : 'overflow-visible'}`}>
@@ -546,11 +530,7 @@ export function SuggestionsPanel({
             );})
           ) : (
             <p className="p-5 text-center text-red-500">
-              {searchQuery.trim()
-                ? 'No Pokémon matches your search.'
-                : canShowOwnedOptions && filterOwnedOptions
-                  ? 'No new Pokémon match this square.'
-                  : 'No Pokémon matches the constraints.'}
+              {searchQuery.trim() ? 'No Pokémon matches your search.' : 'No Pokémon matches the constraints.'}
             </p>
           )}
           </div>

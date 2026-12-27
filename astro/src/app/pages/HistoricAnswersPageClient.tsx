@@ -10,7 +10,7 @@ import { SectionCard } from "../components/shared/SectionCard";
 import { ActionButton } from "../components/shared/ActionButton";
 import { DifficultyBadge } from "../components/today-board-suggestions/DifficultyBadge";
 import type { ArchivePuzzle } from "../../lib/puzzleArchive";
-import { getPuzzleArchiveHref, isArchivePuzzle, isBonusPuzzle } from "../../lib/puzzleArchive";
+import { getPuzzleArchiveHref, INCOMPLETE_ARCHIVE_HASH, isArchivePuzzle, isBonusPuzzle, isIncompleteArchiveLocation } from "../../lib/puzzleArchive";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
 import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings";
 import { createBoardUserDexActions } from "../lib/boardUserDex";
@@ -20,6 +20,7 @@ import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchive
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
+type ClientView = { isLoggedIn: boolean; incompleteOnly: boolean };
 type ArchiveState =
   | { status: "loading" }
   | { status: "ready"; items: ArchivePuzzle[] }
@@ -63,9 +64,12 @@ function getResultSummary(filteredCount: number, totalCount: number, hasActiveFi
 }
 
 export function HistoricAnswersPageClient() {
-  const isLoggedIn = typeof window !== "undefined" && Boolean(getSessionUserProfile());
+  const [clientView, setClientView] = useState<ClientView | null>(null);
+  const isLoggedIn = clientView?.isLoggedIn ?? false;
+  const incompleteOnly = clientView?.incompleteOnly ?? false;
   const [archive, setArchive] = useState<ArchiveState>({ status: "loading" });
   const [archiveAttempt, setArchiveAttempt] = useState(0);
+  const [progressStatus, setProgressStatus] = useState<ArchiveState["status"]>("loading");
   const items = archive.status === "ready" ? archive.items : EMPTY_ARCHIVE;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PuzzleFilter>("all");
@@ -77,9 +81,6 @@ export function HistoricAnswersPageClient() {
     const apiBaseUrl = getApiBaseUrl();
     return token && apiBaseUrl ? saveCaughtPokemonPayload(token, apiBaseUrl, nextUserDex) : false;
   }, setUserDexState));
-  const [incompleteOnly, setIncompleteOnly] = useState(() => (
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("incomplete") === "1"
-  ));
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const deferredQuery = useDeferredValue(query);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -94,13 +95,51 @@ export function HistoricAnswersPageClient() {
     setVisibleCount(INITIAL_VISIBLE_COUNT);
   }
 
+  function toggleIncomplete(): void {
+    if (!clientView) return;
+
+    const nextValue = !incompleteOnly;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("incomplete");
+    if (nextValue) url.hash = INCOMPLETE_ARCHIVE_HASH;
+    else if (url.hash === INCOMPLETE_ARCHIVE_HASH) url.hash = "";
+    window.history.replaceState(window.history.state, "", url);
+    setClientView({ ...clientView, incompleteOnly: nextValue });
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
+    trackEvent('filter_update', { page_name: 'historic_answers', location: 'historic_answers', target: 'incomplete', enabled: nextValue });
+  }
+
   function retryArchive(): void {
     setArchive({ status: "loading" });
+    setProgressStatus("loading");
     setArchiveAttempt((current) => current + 1);
   }
 
   useEffect(() => {
+    function syncClientView() {
+      let hasSession = false;
+      try {
+        hasSession = Boolean(getSessionUserProfile());
+      } catch {
+        // The archive remains accessible when browser storage is unavailable.
+      }
+      setClientView({
+        isLoggedIn: hasSession,
+        incompleteOnly: isIncompleteArchiveLocation(window.location),
+      });
+    }
+
+    syncClientView();
+    window.addEventListener("hashchange", syncClientView);
+    window.addEventListener("popstate", syncClientView);
+    window.addEventListener("pageshow", syncClientView);
     trackEvent('page_view', { page_name: 'historic_answers' });
+
+    return () => {
+      window.removeEventListener("hashchange", syncClientView);
+      window.removeEventListener("popstate", syncClientView);
+      window.removeEventListener("pageshow", syncClientView);
+    };
   }, []);
 
   useEffect(() => {
@@ -135,7 +174,7 @@ export function HistoricAnswersPageClient() {
     void (async () => {
       const token = await getValidSessionIdToken();
       const apiBaseUrl = getApiBaseUrl();
-      if (!token || !apiBaseUrl) return;
+      if (!token || !apiBaseUrl) throw new Error("Could not load puzzle progress");
 
       const [savedPuzzlesResult, userDexResult, pokemonResult] = await Promise.allSettled([
         getRemoteUserPuzzles({ token, apiBaseUrl }),
@@ -145,36 +184,44 @@ export function HistoricAnswersPageClient() {
       ]);
       if (!active) return;
 
-      if (pokemonResult.status === "fulfilled") setPokemon(pokemonResult.value);
-      if (userDexResult.status === "fulfilled" && userDexResult.value) setUserDex(userDexResult.value);
-      if (savedPuzzlesResult.status === "fulfilled" && savedPuzzlesResult.value) {
-        setSavedPuzzles(new Map(savedPuzzlesResult.value.map((puzzle) => [puzzle.puzzleKey, puzzle])));
-      }
-    })().catch(() => {}).finally(() => {
+      const loadedPokemon = pokemonResult.status === "fulfilled" && Array.isArray(pokemonResult.value)
+        ? pokemonResult.value
+        : [];
+      const loadedDex = userDexResult.status === "fulfilled" ? userDexResult.value : null;
+      const loadedPuzzles = savedPuzzlesResult.status === "fulfilled" ? savedPuzzlesResult.value : null;
+
+      setPokemon(loadedPokemon);
+      if (loadedDex) setUserDex(loadedDex);
+      if (loadedPuzzles) setSavedPuzzles(new Map(loadedPuzzles.map((puzzle) => [puzzle.puzzleKey, puzzle])));
+      setProgressStatus(loadedDex && loadedPuzzles && loadedPokemon.length > 0 ? "ready" : "error");
+    })().catch(() => {
+      if (active) setProgressStatus("error");
+    }).finally(() => {
       if (active) setUserDexState((current) => current ?? null);
     });
 
     return () => {
       active = false;
     };
-  }, [isLoggedIn, setUserDex]);
+  }, [archiveAttempt, isLoggedIn, setUserDex]);
 
   const ownedPokemonKeyIds = useMemo(() => new Set(userDex?.caughtPokemonKeyIds ?? []), [userDex]);
   const remainingGroupScoreByKeyId = useMemo(() => {
-    if (!incompleteOnly || !userDex || pokemon.length === 0) return undefined;
+    if (!incompleteOnly || progressStatus !== "ready") return undefined;
     const remainingPokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
     if (remainingPokemon.length === 0) return undefined;
     return buildPersonalizedRemainingGroupScoreMap({ pokemon, remainingPokemon });
-  }, [incompleteOnly, ownedPokemonKeyIds, pokemon, userDex]);
+  }, [incompleteOnly, ownedPokemonKeyIds, pokemon, progressStatus]);
   const sharedUserDex = { userDex, updateUserDex, remainingGroupScoreByKeyId };
 
   const incompleteFieldCounts = useMemo(() => {
-    if (!userDex) return new Map<string, number>();
-    return new Map(getRecentArchiveItems(items).map((puzzle) => [
+    if (progressStatus !== "ready") return new Map<string, number>();
+    const now = new Date();
+    return new Map(getRecentArchiveItems(items, now).map((puzzle) => [
       puzzle.slug,
-      countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
+      countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds, now),
     ]));
-  }, [items, ownedPokemonKeyIds, pokemon, savedPuzzles, userDex]);
+  }, [items, ownedPokemonKeyIds, pokemon, progressStatus, savedPuzzles]);
 
   const filteredItems = useMemo(() => {
     if (items.length === 0) return items;
@@ -184,14 +231,14 @@ export function HistoricAnswersPageClient() {
 
     return getArchiveItemsForView(items, incompleteOnly, now).filter((puzzle) => {
       if (incompleteOnly && !showInIncompleteOverview(
-        puzzle, savedPuzzles.get(puzzle.slug), incompleteFieldCounts.get(puzzle.slug) ?? 0, now,
+        puzzle, incompleteFieldCounts.get(puzzle.slug) ?? 0, isLoggedIn, now,
       )) return false;
       if (filter === "regular" && isBonusPuzzle(puzzle)) return false;
       if (filter === "bonus" && !isBonusPuzzle(puzzle)) return false;
       if (!normalizedQuery) return true;
       return getSearchText(puzzle).includes(normalizedQuery);
     });
-  }, [deferredQuery, filter, incompleteFieldCounts, incompleteOnly, items, savedPuzzles]);
+  }, [deferredQuery, filter, incompleteFieldCounts, incompleteOnly, isLoggedIn, items]);
 
   const summary = useMemo(() => {
     const bonusCount = items.filter((item) => isBonusPuzzle(item)).length;
@@ -202,8 +249,12 @@ export function HistoricAnswersPageClient() {
     };
   }, [items]);
 
-  const isLoadingProgress = incompleteOnly && isLoggedIn && userDex === undefined;
-  const resultsState = getHistoricArchiveResultsState(archive.status, isLoadingProgress, filteredItems.length);
+  const needsProgress = incompleteOnly && isLoggedIn;
+  const isLoadingProgress = !clientView || (needsProgress && progressStatus === "loading");
+  const progressError = archive.status === "ready" && needsProgress && progressStatus === "error";
+  const resultsState = getHistoricArchiveResultsState(
+    progressError ? "error" : archive.status, isLoadingProgress, filteredItems.length,
+  );
   const resultsReady = resultsState === "results" || resultsState === "empty";
   const hasActiveFilters = incompleteOnly || filter !== "all" || query.trim().length > 0;
   const visibleItems = incompleteOnly ? filteredItems : filteredItems.slice(0, visibleCount);
@@ -247,7 +298,7 @@ export function HistoricAnswersPageClient() {
         </section>
       ) : null}
 
-      <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Today's puzzles and incomplete daily and bonus boards from the last 30 days." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
+      <SectionCard title="Browse the archive" subtitle={incompleteOnly ? "Recent boards with new Pokémon available in open squares." : "Browse all daily and bonus boards. Search by date, category, or featured Pokemon."} className="rounded-2xl p-3.5">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
             <span className="sr-only">Search historic answers</span>
@@ -265,16 +316,7 @@ export function HistoricAnswersPageClient() {
               <button
                 type="button"
                 aria-pressed={incompleteOnly}
-                onClick={() => {
-                  const nextValue = !incompleteOnly;
-                  setIncompleteOnly(nextValue);
-                  const url = new URL(window.location.href);
-                  if (nextValue) url.searchParams.set("incomplete", "1");
-                  else url.searchParams.delete("incomplete");
-                  window.history.replaceState(window.history.state, "", url);
-                  setVisibleCount(INITIAL_VISIBLE_COUNT);
-                  trackEvent('filter_update', { page_name: 'historic_answers', location: 'historic_answers', target: 'incomplete', enabled: nextValue });
-                }}
+                onClick={toggleIncomplete}
                 className={`rounded-xl border border-[var(--border)] px-3 py-2 text-sm ${incompleteOnly ? "bg-slate-700 text-white" : "bg-[var(--bg)] text-[var(--text)]"}`}
               >
                 Incomplete
@@ -312,7 +354,7 @@ export function HistoricAnswersPageClient() {
       </SectionCard>
 
       {resultsState === "results" && incompleteOnly ? (
-        <p className="mb-0 mt-4 text-sm text-[var(--text)]">Today's puzzles and all matching incomplete boards are shown below. Select a field to review and confirm a pick.</p>
+        <p className="mb-0 mt-4 text-sm text-[var(--text)]">Select a field to review and confirm a pick.</p>
       ) : null}
 
       <section className={`mt-4 grid items-start gap-2.5 ${incompleteOnly ? '2xl:grid-cols-2' : 'lg:grid-cols-2 2xl:grid-cols-3'}`}>
@@ -326,7 +368,9 @@ export function HistoricAnswersPageClient() {
 
         {resultsState === "error" ? (
           <div className="col-span-full rounded-3xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-            <p className="m-0 text-sm text-[var(--text)]" role="alert">Could not load historic boards.</p>
+            <p className="m-0 text-sm text-[var(--text)]" role="alert">
+              {progressError ? "Could not load your puzzle progress." : "Could not load historic boards."}
+            </p>
             <ActionButton type="button" className="mt-3" onClick={retryArchive}>Try again</ActionButton>
           </div>
         ) : null}
