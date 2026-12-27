@@ -3,15 +3,17 @@ import { formatDate } from '../../../../lib/shared/utils';
 import { getPuzzleArchiveHref, isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
 import { TodayBoard } from '../pages/TodayBoard';
 import { DateChip } from './shared/DateChip';
+import type { SharedBoardUserDex } from '../lib/boardUserDex';
 import { isTodaysArchivePuzzle } from '../lib/historicPuzzles';
 
 interface IncompletePuzzleBoardCardProps {
   puzzle: ArchivePuzzle;
   incompleteFields: number;
+  sharedUserDex: SharedBoardUserDex;
   onPuzzleSaved: (puzzle: UserPuzzlePayload) => void;
 }
 
-export function IncompletePuzzleBoardCard({ puzzle, incompleteFields, onPuzzleSaved }: IncompletePuzzleBoardCardProps) {
+export function IncompletePuzzleBoardCard({ puzzle, incompleteFields, sharedUserDex, onPuzzleSaved }: IncompletePuzzleBoardCardProps) {
   return (
     <article className="min-w-0 rounded-[22px] border border-[var(--border)] bg-[var(--bg)] p-3.5 shadow-[0_10px_22px_rgba(15,23,42,0.05)]">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -32,7 +34,7 @@ export function IncompletePuzzleBoardCard({ puzzle, incompleteFields, onPuzzleSa
         </a>
       </div>
       <div className="overflow-x-auto">
-        <TodayBoard puzzle={puzzle} compact onPuzzleSaved={onPuzzleSaved} />
+        <TodayBoard puzzle={puzzle} compact sharedUserDex={sharedUserDex} onPuzzleSaved={onPuzzleSaved} />
       </div>
     </article>
   );
