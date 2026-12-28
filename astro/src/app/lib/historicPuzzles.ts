@@ -68,9 +68,10 @@ export function countIncompletePuzzleFields(
   pokemon: Pokemon[],
   ownedPokemonKeyIds: Set<number>,
   now = new Date(),
+  isBonusDay = false,
 ): number {
   const confirmedCells = getConfirmedCells(puzzle, savedPuzzle);
-  if (confirmedCells.size === 0 && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
+  if (confirmedCells.size === 0 && !isBonusDay && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
 
   const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
   return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
@@ -79,6 +80,20 @@ export function countIncompletePuzzleFields(
       && availablePokemon.some((entry) => matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint))
     )).length
   ), 0);
+}
+
+export function getIncompletePuzzleFieldCounts(
+  items: ArchivePuzzle[],
+  savedPuzzles: ReadonlyMap<string, UserPuzzlePayload>,
+  pokemon: Pokemon[],
+  ownedPokemonKeyIds: Set<number>,
+  now: Date,
+): Map<string, number> {
+  const bonusDates = new Set(items.filter(isBonusPuzzle).map(({ date }) => date));
+  return new Map(items.map((puzzle) => [
+    puzzle.slug,
+    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds, now, bonusDates.has(puzzle.date)),
+  ]));
 }
 
 export function getExpiringPuzzlesWithAvailablePicks(
@@ -90,7 +105,7 @@ export function getExpiringPuzzlesWithAvailablePicks(
 ): ArchivePuzzle[] {
   // Recording a shiny also records the regular entry for that form.
   const collectedForms = new Set(shinyPokemonKeyIds);
-  return getExpiringArchiveItems(items, now).filter((puzzle) =>
-    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, collectedForms, now) > 0,
-  );
+  const expiringItems = getExpiringArchiveItems(items, now);
+  const fieldCounts = getIncompletePuzzleFieldCounts(expiringItems, savedPuzzles, pokemon, collectedForms, now);
+  return expiringItems.filter(({ slug }) => (fieldCounts.get(slug) ?? 0) > 0);
 }

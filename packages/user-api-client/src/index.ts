@@ -256,9 +256,12 @@ export async function getRemoteUserPuzzle({
     },
   });
 
-  if (!response.ok) return null;
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('Could not load puzzle progress');
   const data = (await response.json()) as unknown;
-  return parseUserPuzzleFromApi(data);
+  const puzzle = parseUserPuzzleFromApi(data);
+  if (!puzzle) throw new Error('Invalid puzzle progress');
+  return puzzle;
 }
 
 export async function getRemoteUserPuzzles({

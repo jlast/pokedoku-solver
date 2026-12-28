@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import { getRemoteUserPuzzle, putRemoteUserPuzzle, type UserDexPayload, type UserPuzzleAnswerPayload, type UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { trackEvent } from '../../../../lib/browser/analytics';
@@ -8,6 +8,7 @@ import { Grid } from '../components/Grid';
 import { SuggestionsPanel } from '../components/SuggestionsPanel';
 import { TodayBoardSuggestions } from '../components/TodayBoardSuggestions';
 import { PokedexFilterPanel } from '../components/PokedexFilterPanel';
+import { ConfirmPicksButton } from '../components/ConfirmPicksButton';
 import { ExpiringPuzzleLinks } from '../components/ExpiringPuzzleLinks';
 import { PokedexPromoCard } from '../components/PokedexPromoCard';
 import { ActionButton } from '../components/shared/ActionButton';
@@ -22,6 +23,7 @@ import {
   saveSpoilerModePreference,
 } from '../lib/pokedexSettings';
 import type { SharedBoardUserDex } from '../lib/boardUserDex';
+import { getUnconfirmedPuzzlePicks, savePuzzleAndDex } from '../lib/confirmPuzzlePicks';
 import { getPokemonKeyId, getUnownedPokemon } from '../lib/pokemonGrid';
 import {
   buildPersonalizedRemainingGroupScoreMap,
@@ -93,9 +95,11 @@ interface GridState {
   selectedCell: [number, number] | null;
 }
 
-interface UndoMarkOwnedState {
-  previousUserDex: UserDexPayload;
-  addedCount: number;
+interface UndoPickConfirmation {
+  answerKeyIds: (number | null)[][];
+  completedAt: string | null;
+  userDex: UserDexPayload | null;
+  confirmedCount: number;
 }
 
 const TODAY_BOARD_RECOMMENDATION_FAQ = [
@@ -158,15 +162,17 @@ export function TodayBoard({
   const [showMissingOnlyPreference, setShowMissingOnly] = useState<boolean>(() => isLoggedIn);
   const [isSavingFilterPreference, setIsSavingFilterPreference] = useState(false);
   const [isSavingSpoilerPreference, setIsSavingSpoilerPreference] = useState(false);
-  const [isMarkingOwned, setIsMarkingOwned] = useState(false);
-  const [isUndoingMarkOwned, setIsUndoingMarkOwned] = useState(false);
+  const [isConfirmingPicks, setIsConfirmingPicks] = useState(false);
+  const [isUndoingConfirmation, setIsUndoingConfirmation] = useState(false);
+  const [pendingDexWrites, setPendingDexWrites] = useState(0);
   const [localUserDex, setLocalUserDex] = useState<UserDexPayload | null>(null);
   const hasSharedUserDex = Boolean(sharedUserDex);
   const remoteUserDex = sharedUserDex ? sharedUserDex.userDex ?? null : localUserDex;
   const showMissingOnly = hasSharedUserDex ? isLoggedIn : showMissingOnlyPreference;
   const remainingGroupScoreByKeyId = sharedUserDex?.remainingGroupScoreByKeyId;
   const caughtSet = useMemo(() => new Set(remoteUserDex?.caughtPokemonKeyIds ?? []), [remoteUserDex]);
-  const [undoMarkOwnedState, setUndoMarkOwnedState] = useState<UndoMarkOwnedState | null>(null);
+  const [undoConfirmation, setUndoConfirmation] = useState<UndoPickConfirmation | null>(null);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [isFilterPanelCollapsed, setIsFilterPanelCollapsed] = useState(false);
   const [isSavingFilterPanelCollapsedPreference, setIsSavingFilterPanelCollapsedPreference] = useState(false);
   const [selectedCellAnchorElement, setSelectedCellAnchorElement] = useState<HTMLDivElement | null>(null);
@@ -174,8 +180,11 @@ export function TodayBoard({
   const [revealStates, setRevealStates] = useState<Record<string, RevealState>>(() => createInitialRevealStates(gridSize));
   const [savedAnswerKeyIds, setSavedAnswerKeyIds] = useState<(number | null)[][]>(() => createEmptySavedAnswerGrid(gridSize));
   const [savedPuzzleCompletedAt, setSavedPuzzleCompletedAt] = useState<string | null>(null);
+  const [loadedPuzzleKey, setLoadedPuzzleKey] = useState<string | null>(null);
   const [puzzleSaveStatus, setPuzzleSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [hasClearedCells, setHasClearedCells] = useState(false);
+  const pendingPuzzleSave = useRef<Promise<UserPuzzlePayload | null> | null>(null);
+  const bulkPickSaveInProgress = useRef(false);
   const puzzleKey = getPuzzleArchiveSlug(puzzle);
 
   useEffect(() => {
@@ -196,11 +205,11 @@ export function TodayBoard({
 
     let isCancelled = false;
     void (async () => {
-      const token = await getValidSessionIdToken();
-      const apiBaseUrl = getApiBaseUrl();
-      if (!token || !apiBaseUrl) return;
-
       try {
+        const token = await getValidSessionIdToken();
+        const apiBaseUrl = getApiBaseUrl();
+        if (!token || !apiBaseUrl) return;
+
         const [pokedexSettingsResult, savedPuzzleResult] = await Promise.allSettled([
           loadPokedexSettingsState(token, apiBaseUrl, !hasSharedUserDex),
           getRemoteUserPuzzle({ token, apiBaseUrl, puzzleKey }),
@@ -211,7 +220,7 @@ export function TodayBoard({
           const { userDex, myPokedexFilter, spoilerModeEnabled, collapsePokedexAnswerFilters } = pokedexSettingsResult.value;
           if (userDex) {
             setLocalUserDex(userDex);
-            setUndoMarkOwnedState(null);
+            setUndoConfirmation(null);
           }
           if (myPokedexFilter !== null) {
             setShowMissingOnly(myPokedexFilter);
@@ -224,19 +233,24 @@ export function TodayBoard({
           }
         }
 
-        const savedPuzzle = savedPuzzleResult.status === 'fulfilled' ? savedPuzzleResult.value : null;
-        if (savedPuzzle) {
+        if (savedPuzzleResult.status === 'fulfilled') {
+          const savedPuzzle = savedPuzzleResult.value;
           const nextSavedAnswerKeyIds = createEmptySavedAnswerGrid(gridSize);
-          for (const answer of savedPuzzle.answers) {
+          for (const answer of savedPuzzle?.answers ?? []) {
             if (answer.row < gridSize && answer.col < gridSize) {
               nextSavedAnswerKeyIds[answer.row][answer.col] = answer.pokemonKeyId;
             }
           }
           setSavedAnswerKeyIds(nextSavedAnswerKeyIds);
-          setSavedPuzzleCompletedAt(savedPuzzle.completedAt);
-          setPuzzleSaveStatus('saved');
+          setSavedPuzzleCompletedAt(savedPuzzle?.completedAt ?? null);
+          setPuzzleSaveStatus(savedPuzzle ? 'saved' : 'idle');
+          setLoadedPuzzleKey(puzzleKey);
+        } else {
+          setConfirmationError('Could not load puzzle progress.');
         }
-      } catch {}
+      } catch {
+        if (!isCancelled) setConfirmationError('Could not load puzzle progress.');
+      }
     })();
 
     return () => {
@@ -284,37 +298,40 @@ export function TodayBoard({
     };
   }, [gridSize, hasClearedCells, personalizedRemainingGroupScoreByKeyId, pokemon, pokemonPool, puzzle.colConstraints, puzzle.rowConstraints, savedAnswerKeyIds]);
 
+  function recordSavedPuzzle(savedPuzzle: UserPuzzlePayload) {
+    setSavedPuzzleCompletedAt(savedPuzzle.completedAt);
+    setPuzzleSaveStatus('saved');
+    onPuzzleSaved?.(savedPuzzle);
+  }
+
   async function savePuzzleAnswers(nextSavedAnswerKeyIds: (number | null)[][]) {
     if (!isLoggedIn) return;
-
-    const token = await getValidSessionIdToken();
-    const apiBaseUrl = getApiBaseUrl();
-    if (!token || !apiBaseUrl) return;
-
     const answers = toSavedAnswers(nextSavedAnswerKeyIds);
     const completedAt = countSavedAnswers(nextSavedAnswerKeyIds) === gridSize * gridSize
       ? savedPuzzleCompletedAt ?? new Date().toISOString()
       : null;
     setPuzzleSaveStatus('saving');
 
-    const savedPuzzle = await putRemoteUserPuzzle({
-      token,
-      apiBaseUrl,
-      puzzleKey,
-      payload: {
-        answers,
-        completedAt,
-      },
-    });
+    async function save() {
+      const token = await getValidSessionIdToken();
+      const apiBaseUrl = getApiBaseUrl();
+      if (!token || !apiBaseUrl) return null;
+      return putRemoteUserPuzzle({ token, apiBaseUrl, puzzleKey, payload: { answers, completedAt } });
+    }
 
+    const previousSave = pendingPuzzleSave.current;
+    const request = (previousSave ? previousSave.then(save) : save()).catch(() => null);
+    pendingPuzzleSave.current = request;
+    const savedPuzzle = await request;
+    if (pendingPuzzleSave.current !== request) return;
+
+    pendingPuzzleSave.current = null;
     if (!savedPuzzle) {
       setPuzzleSaveStatus('error');
       return;
     }
 
-    setSavedPuzzleCompletedAt(savedPuzzle.completedAt);
-    setPuzzleSaveStatus('saved');
-    onPuzzleSaved?.(savedPuzzle);
+    recordSavedPuzzle(savedPuzzle);
   }
 
   const possiblePokemon = useMemo(() => {
@@ -408,8 +425,10 @@ export function TodayBoard({
   }
 
   function handlePokemonSelect(selectedPokemon: Pokemon) {
-    if (!grid.selectedCell) return;
+    if (!grid.selectedCell || bulkPickSaveInProgress.current) return;
 
+    setUndoConfirmation(null);
+    setConfirmationError(null);
     const [row, col] = grid.selectedCell;
     const pokemonKeyId = getPokemonKeyId(selectedPokemon);
     const nextSavedAnswerKeyIds = savedAnswerKeyIds.map((currentRow, currentRowIndex) =>
@@ -431,6 +450,9 @@ export function TodayBoard({
   }
 
   function clearCells() {
+    if (bulkPickSaveInProgress.current) return;
+    setUndoConfirmation(null);
+    setConfirmationError(null);
     trackEvent('bulk_action', {
       page_name: 'today',
       location: 'grid',
@@ -447,79 +469,113 @@ export function TodayBoard({
     void savePuzzleAnswers(nextSavedAnswerKeyIds);
   }
 
-  async function markOwned() {
-    if (isMarkingOwned || isUndoingMarkOwned || !remoteUserDex) return;
-
-    const ownedIds = grid.cells
-      .flat()
-      .filter((cell): cell is Pokemon => Boolean(cell))
-      .map((cell) => getPokemonKeyId(cell));
-
-    const mergedSet = new Set([...caughtSet, ...ownedIds]);
-    const addedCount = mergedSet.size - caughtSet.size;
-    if (addedCount === 0) return;
-
-    setIsMarkingOwned(true);
+  async function saveBulkProgress(
+    answerKeyIds: (number | null)[][],
+    completedAt: string | null,
+    userDex: UserDexPayload | null,
+  ) {
     try {
       const token = await getValidSessionIdToken();
       const apiBaseUrl = getApiBaseUrl();
-      if (!token || !apiBaseUrl) return;
+      if (!token || !apiBaseUrl) return 'failed';
 
-      const nextPayload: UserDexPayload = {
-        caughtPokemonKeyIds: Array.from(mergedSet).sort((a, b) => a - b),
-        shinyPokemonKeyIds: remoteUserDex.shinyPokemonKeyIds,
-        unlockedPrestigeLevelIndex: remoteUserDex.unlockedPrestigeLevelIndex,
-        updatedAt: new Date().toISOString(),
-      };
-
-      const didSave = await saveCaughtPokemonPayload(token, apiBaseUrl, nextPayload);
-      if (!didSave) return;
-
-      setLocalUserDex(nextPayload);
-      setUndoMarkOwnedState({
-        previousUserDex: remoteUserDex,
-        addedCount,
+      const result = await savePuzzleAndDex({
+        previousProgress: { answers: toSavedAnswers(savedAnswerKeyIds), completedAt: savedPuzzleCompletedAt },
+        nextProgress: { answers: toSavedAnswers(answerKeyIds), completedAt },
+        savePuzzle: (payload) => putRemoteUserPuzzle({ token, apiBaseUrl, puzzleKey, payload }),
+        saveDex: userDex ? () => saveCaughtPokemonPayload(token, apiBaseUrl, userDex) : undefined,
       });
-      trackEvent('bulk_action', {
-        page_name: 'today',
-        location: 'suggestions',
-        target: 'mark_all_completed',
-        count: ownedIds.length,
-      });
-    } finally {
-      setIsMarkingOwned(false);
+      if (result.status !== 'failed') {
+        setSavedAnswerKeyIds(answerKeyIds);
+        recordSavedPuzzle(result.puzzle);
+      }
+      if (result.status === 'saved' && userDex) setLocalUserDex(userDex);
+      return result.status;
+    } catch {
+      return 'failed';
     }
   }
 
-  async function undoMarkOwned() {
-    if (!undoMarkOwnedState || !remoteUserDex || isUndoingMarkOwned || isMarkingOwned) return;
+  async function confirmPicks(onlyNew: boolean) {
+    if (!canSaveBulkPicks || !remoteUserDex || bulkPickSaveInProgress.current || pendingPuzzleSave.current) return;
+    const picks = onlyNew ? newPicks : unconfirmedPicks;
+    if (picks.length === 0) return;
 
-    setIsUndoingMarkOwned(true);
+    const nextAnswers = savedAnswerKeyIds.map((row) => [...row]);
+    for (const { row, col, pokemonKeyId } of picks) nextAnswers[row][col] = pokemonKeyId;
+    const completedAt = countSavedAnswers(nextAnswers) === gridSize * gridSize
+      ? savedPuzzleCompletedAt ?? new Date().toISOString()
+      : null;
+    const nextCaughtSet = new Set([...caughtSet, ...picks.map(({ pokemonKeyId }) => pokemonKeyId)]);
+    const nextDex = nextCaughtSet.size > caughtSet.size
+      ? {
+        ...remoteUserDex,
+        caughtPokemonKeyIds: [...nextCaughtSet].sort((a, b) => a - b),
+        updatedAt: new Date().toISOString(),
+      }
+      : null;
+
+    bulkPickSaveInProgress.current = true;
+    setIsConfirmingPicks(true);
+    setConfirmationError(null);
     try {
-      const token = await getValidSessionIdToken();
-      const apiBaseUrl = getApiBaseUrl();
-      if (!token || !apiBaseUrl) return;
+      const outcome = await saveBulkProgress(nextAnswers, completedAt, nextDex);
+      if (outcome === 'failed') {
+        setConfirmationError('Could not confirm picks. Try again.');
+        return;
+      }
 
-      const didSave = await saveCaughtPokemonPayload(token, apiBaseUrl, undoMarkOwnedState.previousUserDex);
-      if (!didSave) return;
-
-      const restoredCount = undoMarkOwnedState.addedCount;
-      setLocalUserDex(undoMarkOwnedState.previousUserDex);
-      setUndoMarkOwnedState(null);
-      trackEvent('dex_state_update', {
+      setUndoConfirmation({
+        answerKeyIds: savedAnswerKeyIds,
+        completedAt: savedPuzzleCompletedAt,
+        userDex: outcome === 'saved' && nextDex ? remoteUserDex : null,
+        confirmedCount: picks.length,
+      });
+      if (outcome === 'puzzle-only') setConfirmationError('Picks confirmed. Could not update your Pokédex.');
+      trackEvent('bulk_action', {
         page_name: 'today',
         location: 'suggestions',
-        target: 'selection',
-        value: 'undo',
-        count: restoredCount,
+        target: 'confirm_picks',
+        value: onlyNew ? 'new' : 'all',
+        count: picks.length,
       });
     } finally {
-      setIsUndoingMarkOwned(false);
+      bulkPickSaveInProgress.current = false;
+      setIsConfirmingPicks(false);
+    }
+  }
+
+  async function undoConfirmedPicks() {
+    if (!undoConfirmation || !canSaveBulkPicks || bulkPickSaveInProgress.current || pendingPuzzleSave.current) return;
+
+    bulkPickSaveInProgress.current = true;
+    setIsUndoingConfirmation(true);
+    setConfirmationError(null);
+    try {
+      const outcome = await saveBulkProgress(undoConfirmation.answerKeyIds, undoConfirmation.completedAt, undoConfirmation.userDex);
+      if (outcome !== 'saved') {
+        setConfirmationError(outcome === 'puzzle-only'
+          ? 'Picks reopened. Could not undo the Pokédex update.'
+          : 'Could not undo the confirmation. Try again.');
+        return;
+      }
+
+      setUndoConfirmation(null);
+      trackEvent('bulk_action', {
+        page_name: 'today',
+        location: 'suggestions',
+        target: 'confirm_picks',
+        value: 'undo',
+        count: undoConfirmation.confirmedCount,
+      });
+    } finally {
+      bulkPickSaveInProgress.current = false;
+      setIsUndoingConfirmation(false);
     }
   }
 
   async function saveSelectedPokemonDexState(pokemon: Pokemon, options: { owned?: boolean; shiny?: boolean }) {
-    if (!remoteUserDex || isMarkingOwned || isUndoingMarkOwned) return;
+    if (!remoteUserDex || bulkPickSaveInProgress.current) return;
 
     const pokemonKeyId = getPokemonKeyId(pokemon);
     function updatedDex(current: UserDexPayload): UserDexPayload {
@@ -548,7 +604,8 @@ export function TodayBoard({
       };
     }
 
-    setUndoMarkOwnedState(null);
+    setUndoConfirmation(null);
+    setConfirmationError(null);
     const savedUserDex = sharedUserDex
       ? await sharedUserDex.updateUserDex(updatedDex)
       : await saveLocalUserDex(remoteUserDex, updatedDex(remoteUserDex));
@@ -567,6 +624,7 @@ export function TodayBoard({
   }
 
   async function saveLocalUserDex(previous: UserDexPayload, next: UserDexPayload): Promise<UserDexPayload | null> {
+    setPendingDexWrites((count) => count + 1);
     setLocalUserDex(next);
     try {
       const token = await getValidSessionIdToken();
@@ -574,7 +632,11 @@ export function TodayBoard({
       if (token && apiBaseUrl && await saveCaughtPokemonPayload(token, apiBaseUrl, next)) {
         return next;
       }
-    } catch {}
+    } catch {
+      // Restore the last saved Pokédex below.
+    } finally {
+      setPendingDexWrites((count) => count - 1);
+    }
 
     setLocalUserDex((current) => current === next ? previous : current);
     return null;
@@ -585,6 +647,7 @@ export function TodayBoard({
   }
 
   function confirmPokemonPick(pokemon: Pokemon) {
+    if (bulkPickSaveInProgress.current) return;
     handlePokemonSelect(pokemon);
     if (isLoggedIn && !caughtSet.has(getPokemonKeyId(pokemon))) {
       void saveSelectedPokemonDexState(pokemon, { owned: true });
@@ -607,7 +670,10 @@ export function TodayBoard({
   }
 
   const hasGridData = grid.cells.some((row) => row.some((cell) => cell !== null));
-  const hasNewPicks = grid.cells.some((row) => row.some((cell) => cell && !caughtSet.has(getPokemonKeyId(cell))));
+  const unconfirmedPicks = getUnconfirmedPuzzlePicks(grid.cells, fallbackOwnedCells, savedAnswerKeyIds);
+  const newPicks = unconfirmedPicks.filter(({ pokemonKeyId }) => !caughtSet.has(pokemonKeyId));
+  const canSaveBulkPicks = loadedPuzzleKey === puzzleKey && remoteUserDex !== null && pendingDexWrites === 0
+    && puzzleSaveStatus !== 'saving' && !isConfirmingPicks && !isUndoingConfirmation;
 
   async function toggleMyPokedexFilter() {
     const nextValue = !showMissingOnly;
@@ -738,14 +804,22 @@ export function TodayBoard({
            }}
            isSavingSpoilerPreference={isSavingSpoilerPreference}
            showSaveActions
-           onMarkOwned={markOwned}
+           confirmPicksAction={
+             <ConfirmPicksButton
+               onConfirmAll={() => void confirmPicks(false)}
+               onConfirmNew={() => void confirmPicks(true)}
+               disableAll={!canSaveBulkPicks || unconfirmedPicks.length === 0}
+               disableNew={!canSaveBulkPicks || newPicks.length === 0}
+               isConfirming={isConfirmingPicks}
+             />
+           }
            onUndoMarkOwned={() => {
-             void undoMarkOwned();
+             void undoConfirmedPicks();
            }}
-           disableMarkOwned={!hasNewPicks || !remoteUserDex || isMarkingOwned || isUndoingMarkOwned}
-           addedPickCount={undoMarkOwnedState?.addedCount}
-           isMarkingOwned={isMarkingOwned}
-           isUndoingMarkOwned={isUndoingMarkOwned}
+           confirmedPickCount={undoConfirmation?.confirmedCount}
+           confirmationError={confirmationError}
+           isMarkingOwned={isConfirmingPicks}
+           isUndoingMarkOwned={isUndoingConfirmation}
            isCollapsed={isFilterPanelCollapsed}
            onToggleCollapsed={() => {
              void toggleFilterPanelCollapsed();
@@ -862,7 +936,7 @@ export function TodayBoard({
         />
       </div>
       {!compact ? <div className="mt-2 mb-4 flex flex-wrap justify-center gap-2.5">
-        <ActionButton onClick={clearCells} variant="destructiveGhost" disabled={!hasGridData}>
+        <ActionButton onClick={clearCells} variant="destructiveGhost" disabled={!hasGridData || isConfirmingPicks || isUndoingConfirmation}>
           Clear selected Pokemon
         </ActionButton>
         <ActionLink
