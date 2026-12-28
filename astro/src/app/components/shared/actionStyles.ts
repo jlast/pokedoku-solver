@@ -10,7 +10,7 @@ export const actionVariantClassNames = {
   quiet:
     'min-h-10 rounded-lg px-2 py-1 text-[var(--text-h)] hover:bg-[var(--accent-bg)]',
   warning:
-    'min-h-10 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-1 text-[var(--warning-text-strong)] shadow-[0_0_8px_color-mix(in_srgb,var(--warning-border)_28%,transparent)] hover:bg-[var(--warning-hover)]',
+    'min-h-11 rounded-[10px] border-2 border-[color-mix(in_srgb,var(--warning-border)_75%,var(--warning-text)_25%)] bg-[var(--warning-hover)] px-2.5 py-1.5 text-[var(--warning-text-strong)] shadow-[0_1px_2px_rgba(0,0,0,0.18),0_0_8px_color-mix(in_srgb,var(--warning-border)_24%,transparent)] hover:bg-[color-mix(in_srgb,var(--warning-hover)_88%,var(--warning-text)_12%)] active:shadow-none',
 } as const;
 
 export type ActionVariant = keyof typeof actionVariantClassNames;
