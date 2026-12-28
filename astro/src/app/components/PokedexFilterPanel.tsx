@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { ActionButton } from './shared/ActionButton';
 import { INCOMPLETE_ARCHIVE_HASH } from '../../lib/puzzleArchive';
 import { ActionLink } from './shared/ActionLink';
@@ -22,6 +22,7 @@ interface PokedexFilterPanelProps {
   isCollapsed?: boolean;
   onToggleCollapsed?: () => void;
   isSavingCollapsedPreference?: boolean;
+  expiringPuzzleLinks?: ReactNode;
 }
 
 function ToggleRow({
@@ -78,6 +79,7 @@ export function PokedexFilterPanel({
   isCollapsed = false,
   onToggleCollapsed,
   isSavingCollapsedPreference = false,
+  expiringPuzzleLinks,
 }: PokedexFilterPanelProps) {
   const panelContentId = useId();
   const shouldShowSaveActions = showSaveActions && showMissingOnly;
@@ -160,7 +162,7 @@ export function PokedexFilterPanel({
           </ActionButton>
         </div>
       ) : null}
-      <div className="mt-3 flex justify-center">
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
         <ActionLink
           href={`${import.meta.env.BASE_URL}tools/historic-answers/${INCOMPLETE_ARCHIVE_HASH}`}
           variant="secondary"
@@ -168,6 +170,7 @@ export function PokedexFilterPanel({
         >
           All Incomplete Puzzles
         </ActionLink>
+        {expiringPuzzleLinks}
       </div>
     </section>
   );

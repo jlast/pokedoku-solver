@@ -22,6 +22,7 @@ interface GridCellProps {
   showSuggestedMeta: boolean;
   showOwnedState: boolean;
   highlightSwapCount: boolean;
+  highlightSingleNewPick: boolean;
   suggestedPokemonKey?: string | null;
   swapOptionCount: number;
   ownedSwapOptionCount: number;
@@ -83,6 +84,7 @@ export function GridCell({
   showSuggestedMeta,
   showOwnedState,
   highlightSwapCount,
+  highlightSingleNewPick,
   suggestedPokemonKey,
   swapOptionCount,
   ownedSwapOptionCount,
@@ -150,6 +152,7 @@ export function GridCell({
           swapOptionCount={swapOptionCount}
           ownedSwapOptionCount={ownedSwapOptionCount}
           highlightSwapCount={highlightSwapCount}
+          highlightSingleNewPick={highlightSingleNewPick}
           rowIndex={rowIndex}
           colIndex={colIndex}
           onCellClick={onCellClick}

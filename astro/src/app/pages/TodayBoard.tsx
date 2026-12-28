@@ -8,6 +8,7 @@ import { Grid } from '../components/Grid';
 import { SuggestionsPanel } from '../components/SuggestionsPanel';
 import { TodayBoardSuggestions } from '../components/TodayBoardSuggestions';
 import { PokedexFilterPanel } from '../components/PokedexFilterPanel';
+import { ExpiringPuzzleLinks } from '../components/ExpiringPuzzleLinks';
 import { PokedexPromoCard } from '../components/PokedexPromoCard';
 import { ActionButton } from '../components/shared/ActionButton';
 import { ActionLink } from '../components/shared/ActionLink';
@@ -130,6 +131,7 @@ export function TodayBoard({
   showRecommendations = true,
   compact = false,
   returnToTodayAfterLogin = false,
+  showExpiringPuzzleLinks = false,
   sharedUserDex,
   onPuzzleSaved,
 }: {
@@ -137,6 +139,7 @@ export function TodayBoard({
   showRecommendations?: boolean;
   compact?: boolean;
   returnToTodayAfterLogin?: boolean;
+  showExpiringPuzzleLinks?: boolean;
   sharedUserDex?: SharedBoardUserDex;
   onPuzzleSaved?: (puzzle: UserPuzzlePayload) => void;
 }) {
@@ -748,6 +751,9 @@ export function TodayBoard({
               void toggleFilterPanelCollapsed();
             }}
            isSavingCollapsedPreference={isSavingFilterPanelCollapsedPreference}
+           expiringPuzzleLinks={showExpiringPuzzleLinks && remoteUserDex && pokemon.length > 0 ? (
+             <ExpiringPuzzleLinks pokemon={pokemon} ownedPokemonKeyIds={caughtSet} />
+           ) : null}
           />
         ) : (
          <>
@@ -813,6 +819,7 @@ export function TodayBoard({
           showSuggestedMeta
           showOwnedState={showMissingOnly}
           highlightSwapCount={showMissingOnly}
+          highlightSingleNewPick={compact && showMissingOnly}
           singularHintCountLabel={showMissingOnly ? 'new entry' : 'valid answer'}
           pluralHintCountLabel={showMissingOnly ? 'new entries' : 'valid answers'}
           spoilerModeEnabled={spoilerModeEnabled}
