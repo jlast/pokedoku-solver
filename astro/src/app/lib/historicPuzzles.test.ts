@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { INCOMPLETE_ARCHIVE_HASH, isIncompleteArchiveLocation, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, countPossiblePokedexEntries, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from './historicPuzzles';
-import { getUnownedPokemon } from './pokemonGrid';
+import {
+  countIncompletePuzzleFields,
+  getArchiveItemsForView,
+  getExpiringArchiveItems,
+  getExpiringPuzzlesWithAvailablePicks,
+  getHistoricArchiveResultsState,
+  getRecentArchiveItems,
+  showInIncompleteOverview,
+} from './historicPuzzles';
 
 const puzzle: ArchivePuzzle = {
   date: '2026-11-26', type: 'DAILY', slug: '2026-11-26',
@@ -63,6 +70,41 @@ describe('getRecentArchiveItems', () => {
       .toEqual(['2026-10-27', '2026-10-28', '2026-11-26']);
     expect(getRecentArchiveItems(items, new Date('2026-11-27T05:00:00Z')).map((item) => item.date))
       .toEqual(['2026-10-28', '2026-11-26', '2026-11-27']);
+  });
+});
+
+describe('getExpiringArchiveItems', () => {
+  it('selects only the last eligible date and advances at the Eastern puzzle reset', () => {
+    const november27 = { ...puzzle, date: '2026-11-27', slug: '2026-11-27' };
+    const november28 = { ...puzzle, date: '2026-11-28', slug: '2026-11-28' };
+    const bonus = { ...november28, type: 'BONUS', slug: '2026-11-28-bonus' };
+    const boards = [november28, bonus, november27, puzzle];
+
+    expect(getExpiringArchiveItems(boards, new Date('2026-12-28T04:59:00Z'))).toEqual([november27]);
+    expect(getExpiringArchiveItems(boards, new Date('2026-12-28T05:00:00Z'))).toEqual([november28, bonus]);
+  });
+});
+
+describe('getExpiringPuzzlesWithAvailablePicks', () => {
+  const now = new Date('2026-12-26T12:00:00Z');
+  const savedPuzzles = new Map([[puzzle.slug, savedPuzzle]]);
+
+  it('keeps an expiring board with a shiny available when every regular option is owned', () => {
+    expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set([6, 1000721]), now)).toBe(0);
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], savedPuzzles, pokemon, [6], now)).toEqual([puzzle]);
+  });
+
+  it('skips boards where every option in the open fields is already owned as a shiny', () => {
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], savedPuzzles, pokemon, [1000721], now)).toEqual([]);
+  });
+
+  it('skips boards with every field confirmed', () => {
+    const completed = {
+      ...savedPuzzle,
+      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
+    };
+    const completedPuzzles = new Map([[puzzle.slug, completed]]);
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], completedPuzzles, pokemon, [], now)).toEqual([]);
   });
 });
 
@@ -126,6 +168,17 @@ describe('countIncompletePuzzleFields', () => {
     expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set())).toBe(1);
   });
 
+  it('counts each open field once even if they share the same new picks', () => {
+    const board = {
+      ...puzzle,
+      colConstraints: [...puzzle.colConstraints, puzzle.colConstraints[1]],
+    };
+    const alternateForm = { ...pokemon[1], formId: 2000721 };
+
+    expect(countIncompletePuzzleFields(board, savedPuzzle, pokemon, new Set())).toBe(2);
+    expect(countIncompletePuzzleFields(board, savedPuzzle, [...pokemon, alternateForm], new Set())).toBe(2);
+  });
+
   it('excludes owned forms, confirmed fields, and fields without matching candidates', () => {
     expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set([1000721]))).toBe(0);
     expect(countIncompletePuzzleFields(puzzle, savedPuzzle, [pokemon[0]], new Set())).toBe(0);
@@ -158,35 +211,5 @@ describe('countIncompletePuzzleFields', () => {
       ...savedPuzzle, puzzleKey: bonusPuzzle.slug,
       answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
     }, pokemon, new Set())).toBe(0);
-  });
-});
-
-describe('countPossiblePokedexEntries', () => {
-  const savedPuzzles = new Map([[puzzle.slug, savedPuzzle]]);
-
-  it('counts each form once across open fields on multiple boards', () => {
-    const waterConstraint = puzzle.colConstraints[1];
-    const bonusPuzzle = {
-      ...puzzle, type: 'BONUS', slug: `${puzzle.date}-bonus`,
-      colConstraints: [waterConstraint, waterConstraint],
-    };
-    const otherForm = { ...pokemon[1], formId: 2000721 };
-    const boards = [puzzle, bonusPuzzle];
-
-    expect(countPossiblePokedexEntries(boards, savedPuzzles, [...pokemon, otherForm])).toBe(2);
-  });
-
-  it('updates when an entry becomes owned or its last possible field is confirmed', () => {
-    const boards = [puzzle];
-    expect(countPossiblePokedexEntries(boards, savedPuzzles, pokemon)).toBe(1);
-
-    const remainingPokemon = getUnownedPokemon(pokemon, new Set([1000721]));
-    expect(countPossiblePokedexEntries(boards, savedPuzzles, remainingPokemon)).toBe(0);
-
-    const completedPuzzle = {
-      ...savedPuzzle,
-      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
-    };
-    expect(countPossiblePokedexEntries(boards, new Map([[puzzle.slug, completedPuzzle]]), pokemon)).toBe(0);
   });
 });

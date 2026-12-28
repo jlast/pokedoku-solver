@@ -340,6 +340,7 @@ function App() {
   const hasGridData = grid.cells.some((row) =>
     row.some((cell) => cell !== null),
   );
+  const hasNewPicks = grid.cells.some((row) => row.some((cell) => cell && !caughtSet.has(getPokemonKeyId(cell))));
 
   const selectedCellPossible = useMemo(() => {
     if (!grid.selectedCell) return [];
@@ -452,23 +453,22 @@ function App() {
   }
 
   async function markOwned() {
-    if (isMarkingOwned || isUndoingMarkOwned) return;
+    if (isMarkingOwned || isUndoingMarkOwned || !remoteUserDex) return;
 
     const ownedIds = grid.cells
       .flat()
       .filter((cell): cell is Pokemon => Boolean(cell))
       .map((cell) => getPokemonKeyId(cell));
 
-    if (ownedIds.length === 0 || !remoteUserDex) return;
+    const mergedSet = new Set([...caughtSet, ...ownedIds]);
+    const addedCount = mergedSet.size - caughtSet.size;
+    if (addedCount === 0) return;
 
     setIsMarkingOwned(true);
     try {
       const token = await getValidSessionIdToken();
       const apiBaseUrl = getApiBaseUrl();
       if (!token || !apiBaseUrl) return;
-
-      const mergedSet = new Set(caughtSet);
-      for (const id of ownedIds) mergedSet.add(id);
 
       const nextPayload: UserDexPayload = {
         caughtPokemonKeyIds: Array.from(mergedSet).sort((a, b) => a - b),
@@ -484,7 +484,7 @@ function App() {
       setRemoteUserDex(nextPayload);
       setUndoMarkOwnedState({
         previousUserDex: remoteUserDex,
-        addedCount: ownedIds.filter((id) => !caughtSet.has(id)).length,
+        addedCount,
       });
       trackEvent('bulk_action', {
         page_name: 'custom',
@@ -631,8 +631,8 @@ function App() {
             onUndoMarkOwned={() => {
               void undoMarkOwned();
             }}
-            disableMarkOwned={!hasGridData || !remoteUserDex || isMarkingOwned || isUndoingMarkOwned}
-            disableUndoMarkOwned={!undoMarkOwnedState || isUndoingMarkOwned || isMarkingOwned}
+            disableMarkOwned={!hasNewPicks || !remoteUserDex || isMarkingOwned || isUndoingMarkOwned}
+            addedPickCount={undoMarkOwnedState?.addedCount}
             isMarkingOwned={isMarkingOwned}
             isUndoingMarkOwned={isUndoingMarkOwned}
             isCollapsed={isFilterPanelCollapsed}

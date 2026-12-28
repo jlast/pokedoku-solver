@@ -22,6 +22,7 @@ interface GridProps {
   showSuggestedMeta?: boolean;
   showOwnedState?: boolean;
   highlightSwapCount?: boolean;
+  highlightSingleNewPick?: boolean;
   singularHintCountLabel?: string;
   pluralHintCountLabel?: string;
   spoilerModeEnabled?: boolean;
@@ -49,6 +50,7 @@ export function Grid({
   showSuggestedMeta = false,
   showOwnedState = false,
   highlightSwapCount = false,
+  highlightSingleNewPick = false,
   singularHintCountLabel = 'valid answer',
   pluralHintCountLabel = 'valid answers',
   spoilerModeEnabled = false,
@@ -109,7 +111,8 @@ export function Grid({
                   ? fallbackCandidate
                   : null;
                 const isCaughtCell = cell ? (ownedPokemonKeyIds?.has(getPokemonKeyId(cell)) ?? false) : false;
-                const isLockedEntry = cell ? lockedAnswerKeyIds?.[rowIndex]?.[colIndex] === getPokemonKeyId(cell) : false;
+                const lockedAnswerKeyId = lockedAnswerKeyIds?.[rowIndex]?.[colIndex];
+                const isLockedEntry = cell ? lockedAnswerKeyId === getPokemonKeyId(cell) : false;
                 const isOwnedCell = cell
                   ? isCaughtCell && !isUsedElsewhere(cell, rowIndex, colIndex)
                   : false;
@@ -134,6 +137,9 @@ export function Grid({
                     showSuggestedMeta={showSuggestedMeta}
                     showOwnedState={showOwnedState}
                     highlightSwapCount={highlightSwapCount}
+                    highlightSingleNewPick={
+                      highlightSingleNewPick && !isCaughtCell && typeof lockedAnswerKeyId !== 'number' && swapOptionCount === 1
+                    }
                     suggestedPokemonKey={suggestedPokemonKeys?.[rowIndex]?.[colIndex]}
                     swapOptionCount={swapOptionCount}
                     ownedSwapOptionCount={ownedSwapOptionCount}

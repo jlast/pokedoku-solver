@@ -2,7 +2,7 @@ import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { matchesConstraint } from '../../../../lib/shared/filters';
 import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { getPokemonKeyId, getUnownedPokemon } from './pokemonGrid';
+import { getUnownedPokemon } from './pokemonGrid';
 import { getLatestPokedokuRolloverTimestamp } from './userDexSync';
 
 export function getHistoricArchiveResultsState(
@@ -19,6 +19,12 @@ function getPokedokuDate(now: Date): string {
   return new Date(getLatestPokedokuRolloverTimestamp(now.getTime())).toISOString().slice(0, 10);
 }
 
+function getArchiveWindowStart(today: string): string {
+  const cutoff = new Date(`${today}T00:00:00Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
+  return cutoff.toISOString().slice(0, 10);
+}
+
 export function isTodaysArchivePuzzle(puzzle: Pick<ArchivePuzzle, 'date'>, now = new Date()): boolean {
   return puzzle.date === getPokedokuDate(now);
 }
@@ -32,14 +38,6 @@ function getConfirmedCells(puzzle: ArchivePuzzle, savedPuzzle: UserPuzzlePayload
     .map(({ row, col }) => `${row}-${col}`));
 }
 
-function getUnconfirmedFields(puzzle: ArchivePuzzle, confirmedCells: ReadonlySet<string>) {
-  return puzzle.rowConstraints.flatMap((rowConstraint, row) =>
-    puzzle.colConstraints.flatMap((colConstraint, col) =>
-      confirmedCells.has(`${row}-${col}`) ? [] : [{ rowConstraint, colConstraint }],
-    ),
-  );
-}
-
 export function showInIncompleteOverview(
   puzzle: ArchivePuzzle,
   fieldsWithNewPokemon: number,
@@ -51,10 +49,13 @@ export function showInIncompleteOverview(
 
 export function getRecentArchiveItems(items: ArchivePuzzle[], now = new Date()): ArchivePuzzle[] {
   const today = getPokedokuDate(now);
-  const cutoff = new Date(`${today}T00:00:00Z`);
-  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
-  const firstDate = cutoff.toISOString().slice(0, 10);
+  const firstDate = getArchiveWindowStart(today);
   return items.filter((puzzle) => puzzle.date >= firstDate && puzzle.date <= today);
+}
+
+export function getExpiringArchiveItems(items: ArchivePuzzle[], now = new Date()): ArchivePuzzle[] {
+  const expiringDate = getArchiveWindowStart(getPokedokuDate(now));
+  return items.filter((puzzle) => puzzle.date === expiringDate);
 }
 
 export function getArchiveItemsForView(items: ArchivePuzzle[], incompleteOnly: boolean, now = new Date()): ArchivePuzzle[] {
@@ -72,23 +73,24 @@ export function countIncompletePuzzleFields(
   if (confirmedCells.size === 0 && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
 
   const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
-  return getUnconfirmedFields(puzzle, confirmedCells).filter(({ rowConstraint, colConstraint }) =>
-    availablePokemon.some((entry) => matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint)),
-  ).length;
+  return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
+    total + puzzle.colConstraints.filter((colConstraint, col) => (
+      !confirmedCells.has(`${row}-${col}`)
+      && availablePokemon.some((entry) => matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint))
+    )).length
+  ), 0);
 }
 
-export function countPossiblePokedexEntries(
-  puzzles: readonly ArchivePuzzle[],
+export function getExpiringPuzzlesWithAvailablePicks(
+  items: ArchivePuzzle[],
   savedPuzzles: ReadonlyMap<string, UserPuzzlePayload>,
-  remainingPokemon: readonly Pokemon[],
-): number {
-  const openFields = puzzles.flatMap((puzzle) =>
-    getUnconfirmedFields(puzzle, getConfirmedCells(puzzle, savedPuzzles.get(puzzle.slug))),
+  pokemon: Pokemon[],
+  shinyPokemonKeyIds: readonly number[],
+  now = new Date(),
+): ArchivePuzzle[] {
+  // Recording a shiny also records the regular entry for that form.
+  const collectedForms = new Set(shinyPokemonKeyIds);
+  return getExpiringArchiveItems(items, now).filter((puzzle) =>
+    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, collectedForms, now) > 0,
   );
-  const possiblePokemon = remainingPokemon.filter((entry) =>
-    openFields.some(({ rowConstraint, colConstraint }) =>
-      matchesConstraint(entry, rowConstraint) && matchesConstraint(entry, colConstraint),
-    ),
-  );
-  return new Set(possiblePokemon.map(getPokemonKeyId)).size;
 }
