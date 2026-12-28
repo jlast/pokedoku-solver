@@ -17,6 +17,9 @@ interface PokedexFilterPanelProps {
   onUndoMarkOwned?: () => void;
   disableMarkOwned?: boolean;
   addedPickCount?: number;
+  confirmPicksAction?: ReactNode;
+  confirmedPickCount?: number;
+  confirmationError?: string | null;
   isMarkingOwned?: boolean;
   isUndoingMarkOwned?: boolean;
   isCollapsed?: boolean;
@@ -74,6 +77,9 @@ export function PokedexFilterPanel({
   onUndoMarkOwned,
   disableMarkOwned = false,
   addedPickCount = 0,
+  confirmPicksAction,
+  confirmedPickCount = 0,
+  confirmationError,
   isMarkingOwned = false,
   isUndoingMarkOwned = false,
   isCollapsed = false,
@@ -82,7 +88,11 @@ export function PokedexFilterPanel({
   expiringPuzzleLinks,
 }: PokedexFilterPanelProps) {
   const panelContentId = useId();
-  const shouldShowSaveActions = showSaveActions && showMissingOnly;
+  const shouldShowSaveActions = showSaveActions && (showMissingOnly || Boolean(confirmPicksAction));
+  const canUndo = addedPickCount > 0 || confirmedPickCount > 0;
+  const saveStatus = confirmationError ?? (confirmedPickCount > 0
+    ? `${confirmedPickCount} ${confirmedPickCount === 1 ? 'pick' : 'picks'} confirmed`
+    : addedPickCount > 0 ? `${addedPickCount} Pokémon added` : '');
 
   return (
     <section className="mb-3 w-full max-w-[500px] rounded-xl border border-[var(--border)] bg-[var(--code-bg)] p-3 text-left">
@@ -139,7 +149,7 @@ export function PokedexFilterPanel({
 
       {shouldShowSaveActions ? (
         <div className={isCollapsed ? 'mt-3' : 'mt-4'}>
-          <ActionButton type="button" onClick={onMarkOwned} variant="success" className="w-full" disabled={disableMarkOwned}>
+          {confirmPicksAction ?? <ActionButton type="button" onClick={onMarkOwned} variant="success" className="w-full" disabled={disableMarkOwned}>
             {isMarkingOwned ? (
               <>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="animate-spin">
@@ -149,12 +159,12 @@ export function PokedexFilterPanel({
                 Adding to Pokédex...
               </>
             ) : 'Add picks to Pokédex'}
-          </ActionButton>
-          <div className={addedPickCount > 0 ? 'mt-1 flex items-center justify-between gap-2' : 'sr-only'}>
+          </ActionButton>}
+          <div className={saveStatus ? 'mt-1 flex items-center justify-between gap-2' : 'sr-only'}>
             <p className="m-0 text-sm text-[var(--text)]" role="status">
-              {addedPickCount > 0 ? `${addedPickCount} Pokémon added` : ''}
+              {saveStatus}
             </p>
-            {addedPickCount > 0 && onUndoMarkOwned ? (
+            {canUndo && onUndoMarkOwned ? (
               <ActionButton type="button" onClick={onUndoMarkOwned} variant="quiet" disabled={isMarkingOwned || isUndoingMarkOwned}>
                 {isUndoingMarkOwned ? 'Undoing...' : 'Undo'}
               </ActionButton>

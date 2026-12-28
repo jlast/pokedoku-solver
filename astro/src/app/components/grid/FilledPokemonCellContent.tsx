@@ -43,7 +43,7 @@ export function FilledPokemonCellContent({
       <OwnedPokemonDisplay
         pokemon={cell}
         isShiny={isShinyCell}
-        badgeLabel="New entry"
+        badgeLabel="Confirmed"
         badgeVariant="new-entry"
         opacityClass="opacity-100"
         swapOptionCount={showSuggestedMeta ? swapOptionCount : undefined}
