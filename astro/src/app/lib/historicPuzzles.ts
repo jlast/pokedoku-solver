@@ -80,3 +80,17 @@ export function countIncompletePuzzleFields(
     )).length
   ), 0);
 }
+
+export function getExpiringPuzzlesWithAvailablePicks(
+  items: ArchivePuzzle[],
+  savedPuzzles: ReadonlyMap<string, UserPuzzlePayload>,
+  pokemon: Pokemon[],
+  shinyPokemonKeyIds: readonly number[],
+  now = new Date(),
+): ArchivePuzzle[] {
+  // Recording a shiny also records the regular entry for that form.
+  const collectedForms = new Set(shinyPokemonKeyIds);
+  return getExpiringArchiveItems(items, now).filter((puzzle) =>
+    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, collectedForms, now) > 0,
+  );
+}

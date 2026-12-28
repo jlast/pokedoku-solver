@@ -2,16 +2,15 @@ import { useEffect, useState } from 'react';
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import { getRemoteUserPuzzles, type UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { trackEvent } from '../../../../lib/browser/analytics';
-import { formatDate } from '../../../../lib/shared/utils';
 import { getValidSessionIdToken } from '../../lib/cognitoAuth';
 import { fetchPuzzleArchiveItems, getPuzzleArchiveHref, isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { countIncompletePuzzleFields, getExpiringArchiveItems } from '../lib/historicPuzzles';
+import { getExpiringArchiveItems, getExpiringPuzzlesWithAvailablePicks } from '../lib/historicPuzzles';
 import { getApiBaseUrl } from '../lib/pokedexSettings';
 import { ActionLink } from './shared/ActionLink';
 
 interface ExpiringPuzzleLinksProps {
   pokemon: Pokemon[];
-  ownedPokemonKeyIds: Set<number>;
+  shinyPokemonKeyIds: readonly number[];
 }
 
 interface ExpiringPuzzleProgress {
@@ -19,7 +18,14 @@ interface ExpiringPuzzleProgress {
   savedPuzzles: Map<string, UserPuzzlePayload>;
 }
 
-export function ExpiringPuzzleLinks({ pokemon, ownedPokemonKeyIds }: ExpiringPuzzleLinksProps) {
+const expiryDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+export function ExpiringPuzzleLinks({ pokemon, shinyPokemonKeyIds }: ExpiringPuzzleLinksProps) {
   const [progress, setProgress] = useState<ExpiringPuzzleProgress | null>(null);
 
   useEffect(() => {
@@ -62,18 +68,15 @@ export function ExpiringPuzzleLinks({ pokemon, ownedPokemonKeyIds }: ExpiringPuz
 
   if (!progress) return null;
 
-  const now = new Date();
-  return getExpiringArchiveItems(progress.puzzles, now)
-    .filter((puzzle) =>
-      countIncompletePuzzleFields(puzzle, progress.savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds, now) > 0,
-    )
+  return getExpiringPuzzlesWithAvailablePicks(progress.puzzles, progress.savedPuzzles, pokemon, shinyPokemonKeyIds)
     .map((puzzle) => {
       const label = isBonusPuzzle(puzzle) ? 'Expiring bonus puzzle' : 'Expiring puzzle';
+      const dateLabel = expiryDateFormatter.format(new Date(puzzle.date));
       return (
         <ActionLink
           key={puzzle.slug}
           href={getPuzzleArchiveHref(puzzle)}
-          aria-label={`${label}, ${formatDate(puzzle.date)}`}
+          aria-label={`${label}, ${dateLabel}`}
           variant="warning"
           onClick={() => trackEvent('content_open', {
             page_name: 'today',
@@ -83,7 +86,12 @@ export function ExpiringPuzzleLinks({ pokemon, ownedPokemonKeyIds }: ExpiringPuz
             value: puzzle.slug,
           })}
         >
-          {label}
+          <span className="flex flex-col items-center gap-0.5 leading-tight">
+            <span>{label}</span>
+            <time dateTime={puzzle.date} className="text-xs font-normal lowercase text-[var(--warning-text)]">
+              {dateLabel}
+            </time>
+          </span>
         </ActionLink>
       );
     });

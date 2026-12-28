@@ -752,7 +752,7 @@ export function TodayBoard({
            }}
            isSavingCollapsedPreference={isSavingFilterPanelCollapsedPreference}
            expiringPuzzleLinks={showExpiringPuzzleLinks && remoteUserDex && pokemon.length > 0 ? (
-             <ExpiringPuzzleLinks pokemon={pokemon} ownedPokemonKeyIds={caughtSet} />
+             <ExpiringPuzzleLinks pokemon={pokemon} shinyPokemonKeyIds={remoteUserDex.shinyPokemonKeyIds} />
            ) : null}
           />
         ) : (

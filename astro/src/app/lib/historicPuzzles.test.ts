@@ -6,6 +6,7 @@ import {
   countIncompletePuzzleFields,
   getArchiveItemsForView,
   getExpiringArchiveItems,
+  getExpiringPuzzlesWithAvailablePicks,
   getHistoricArchiveResultsState,
   getRecentArchiveItems,
   showInIncompleteOverview,
@@ -81,6 +82,29 @@ describe('getExpiringArchiveItems', () => {
 
     expect(getExpiringArchiveItems(boards, new Date('2026-12-28T04:59:00Z'))).toEqual([november27]);
     expect(getExpiringArchiveItems(boards, new Date('2026-12-28T05:00:00Z'))).toEqual([november28, bonus]);
+  });
+});
+
+describe('getExpiringPuzzlesWithAvailablePicks', () => {
+  const now = new Date('2026-12-26T12:00:00Z');
+  const savedPuzzles = new Map([[puzzle.slug, savedPuzzle]]);
+
+  it('keeps an expiring board with a shiny available when every regular option is owned', () => {
+    expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set([6, 1000721]), now)).toBe(0);
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], savedPuzzles, pokemon, [6], now)).toEqual([puzzle]);
+  });
+
+  it('skips boards where every option in the open fields is already owned as a shiny', () => {
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], savedPuzzles, pokemon, [1000721], now)).toEqual([]);
+  });
+
+  it('skips boards with every field confirmed', () => {
+    const completed = {
+      ...savedPuzzle,
+      answers: [...savedPuzzle.answers, { row: 0, col: 1, pokemonKeyId: 1000721 }],
+    };
+    const completedPuzzles = new Map([[puzzle.slug, completed]]);
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], completedPuzzles, pokemon, [], now)).toEqual([]);
   });
 });
 
