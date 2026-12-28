@@ -13,7 +13,6 @@ interface FilledPokemonCellContentProps {
   swapOptionCount: number;
   ownedSwapOptionCount: number;
   highlightSwapCount: boolean;
-  highlightSingleNewPick: boolean;
   rowIndex: number;
   colIndex: number;
   onCellClick: (row: number, col: number, anchorElement?: HTMLDivElement | null) => void;
@@ -32,7 +31,6 @@ export function FilledPokemonCellContent({
   swapOptionCount,
   ownedSwapOptionCount,
   highlightSwapCount,
-  highlightSingleNewPick,
   rowIndex,
   colIndex,
   onCellClick,
@@ -94,15 +92,11 @@ export function FilledPokemonCellContent({
         </>
       ) : null}
       {displaySprite ? (
-        <div className="pointer-events-none absolute left-[22px] top-5 z-0 size-[95px] max-[768px]:left-2 max-[768px]:top-[14px] max-[768px]:size-[68px]">
-          {highlightSingleNewPick ? (
-            <span
-              aria-hidden="true"
-              className="absolute inset-[12%] rounded-full bg-[conic-gradient(#fb7185,#facc15,#4ade80,#38bdf8,#a78bfa,#fb7185)] opacity-35 blur-[8px] [html[data-theme='dark']_&]:opacity-50"
-            />
-          ) : null}
-          <img src={displaySprite} alt="" className="relative size-full object-contain" />
-        </div>
+        <img
+          src={displaySprite}
+          alt=""
+          className="absolute left-[22px] top-5 z-0 h-[95px] w-[95px] object-contain max-[768px]:left-2 max-[768px]:top-[14px] max-[768px]:h-[68px] max-[768px]:w-[68px]"
+        />
       ) : null}
       <div className={`relative z-[1] m-1 inline-flex flex-col items-center gap-px rounded-md px-2 py-1 text-center ${isSuggested ? 'm-0.5 px-1.5 py-[3px]' : ''}`}>
         <span className="text-[9px] font-semibold leading-[1.05] text-[var(--text-h)]">{cell.name}</span>

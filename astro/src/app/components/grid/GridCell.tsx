@@ -108,6 +108,7 @@ export function GridCell({
   const isFilled = Boolean(cell);
   const displayPokemon = cell ?? fallbackOwned;
   const isSpoilerHidden = spoilerModeEnabled && revealState !== 'revealed' && Boolean(displayPokemon);
+  const showPickBorder = highlightSingleNewPick && isFilled && !isSpoilerHidden;
   const cellStateClasses = getCellStateClasses({ isSelected, isFilled, isOwnedCell, isLockedEntry, fallbackOwned, isSpoilerHidden, showOwnedState });
 
   return (
@@ -125,9 +126,17 @@ export function GridCell({
         onCellClick(rowIndex, colIndex, event.currentTarget);
       }}
       style={{
-        borderColor: hasConstraint ? getConstraintColor(rowConstraint || colConstraint) : undefined,
+        borderColor: hasConstraint && !showPickBorder ? getConstraintColor(rowConstraint || colConstraint) : undefined,
       } as CSSProperties}
     >
+      {showPickBorder ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[3] rounded-[inherit] drop-shadow-[0_0_3px_rgba(167,139,250,0.5)]"
+        >
+          <span className="absolute inset-0 rounded-[inherit] bg-[conic-gradient(#fb7185,#facc15,#4ade80,#38bdf8,#a78bfa,#fb7185)] p-0.5 opacity-80 [mask-image:linear-gradient(#fff,#fff),linear-gradient(#fff,#fff)] [mask-clip:content-box,border-box] [mask-composite:exclude]" />
+        </span>
+      ) : null}
       {isSpoilerHidden ? (
         <HiddenPokemonCellContent
           revealState={revealState === 'revealed' ? 'hint' : revealState}
@@ -152,7 +161,6 @@ export function GridCell({
           swapOptionCount={swapOptionCount}
           ownedSwapOptionCount={ownedSwapOptionCount}
           highlightSwapCount={highlightSwapCount}
-          highlightSingleNewPick={highlightSingleNewPick}
           rowIndex={rowIndex}
           colIndex={colIndex}
           onCellClick={onCellClick}

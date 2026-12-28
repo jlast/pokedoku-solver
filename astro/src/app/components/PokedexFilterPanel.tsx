@@ -16,7 +16,7 @@ interface PokedexFilterPanelProps {
   onMarkOwned?: () => void;
   onUndoMarkOwned?: () => void;
   disableMarkOwned?: boolean;
-  disableUndoMarkOwned?: boolean;
+  addedPickCount?: number;
   isMarkingOwned?: boolean;
   isUndoingMarkOwned?: boolean;
   isCollapsed?: boolean;
@@ -73,7 +73,7 @@ export function PokedexFilterPanel({
   onMarkOwned,
   onUndoMarkOwned,
   disableMarkOwned = false,
-  disableUndoMarkOwned = false,
+  addedPickCount = 0,
   isMarkingOwned = false,
   isUndoingMarkOwned = false,
   isCollapsed = false,
@@ -138,37 +138,41 @@ export function PokedexFilterPanel({
       ) : null}
 
       {shouldShowSaveActions ? (
-        <div className={`${isCollapsed ? 'mt-3' : 'mt-4'} flex flex-wrap justify-center gap-2`}>
-          <ActionButton onClick={onMarkOwned} variant="success" disabled={disableMarkOwned}>
+        <div className={isCollapsed ? 'mt-3' : 'mt-4'}>
+          <ActionButton type="button" onClick={onMarkOwned} variant="success" className="w-full" disabled={disableMarkOwned}>
             {isMarkingOwned ? (
               <>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="animate-spin">
                   <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
                   <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
-                Saving in My Pokedex...
+                Adding to Pokédex...
               </>
-            ) : (
-              <>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                Save picks in My Pokedex
-              </>
-            )}
+            ) : 'Add picks to Pokédex'}
           </ActionButton>
-          <ActionButton onClick={onUndoMarkOwned} variant="secondary" disabled={disableUndoMarkOwned}>
-            {isUndoingMarkOwned ? 'Undoing...' : 'Undo'}
-          </ActionButton>
+          <div className={addedPickCount > 0 ? 'mt-1 flex items-center justify-between gap-2' : 'sr-only'}>
+            <p className="m-0 text-sm text-[var(--text)]" role="status">
+              {addedPickCount > 0 ? `${addedPickCount} Pokémon added` : ''}
+            </p>
+            {addedPickCount > 0 && onUndoMarkOwned ? (
+              <ActionButton type="button" onClick={onUndoMarkOwned} variant="quiet" disabled={isMarkingOwned || isUndoingMarkOwned}>
+                {isUndoingMarkOwned ? 'Undoing...' : 'Undo'}
+              </ActionButton>
+            ) : null}
+          </div>
         </div>
       ) : null}
-      <div className="mt-3 flex flex-wrap justify-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-[var(--border)] pt-2">
         <ActionLink
           href={`${import.meta.env.BASE_URL}tools/historic-answers/${INCOMPLETE_ARCHIVE_HASH}`}
-          variant="secondary"
+          variant="quiet"
+          className="no-underline"
           onClick={() => trackEvent('ui_click', { location: 'pokedex_filters', source: 'link', target: 'all_incomplete_puzzles' })}
         >
-          All Incomplete Puzzles
+          Incomplete puzzles
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </ActionLink>
         {expiringPuzzleLinks}
       </div>
