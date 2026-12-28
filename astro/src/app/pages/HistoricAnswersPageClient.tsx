@@ -16,7 +16,7 @@ import { getApiBaseUrl, saveCaughtPokemonPayload } from "../lib/pokedexSettings"
 import { createBoardUserDexActions } from "../lib/boardUserDex";
 import { getUnownedPokemon } from "../lib/pokemonGrid";
 import { buildPersonalizedRemainingGroupScoreMap } from "../lib/todayBoard";
-import { countIncompletePuzzleFields, getArchiveItemsForView, getHistoricArchiveResultsState, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
+import { getArchiveItemsForView, getHistoricArchiveResultsState, getIncompletePuzzleFieldCounts, getRecentArchiveItems, showInIncompleteOverview } from "../lib/historicPuzzles";
 import { IncompletePuzzleBoardCard } from "../components/IncompletePuzzleBoardCard";
 
 type PuzzleFilter = "all" | "regular" | "bonus";
@@ -201,10 +201,7 @@ export function HistoricAnswersPageClient() {
   const incompleteFieldCounts = useMemo(() => {
     if (progressStatus !== "ready") return new Map<string, number>();
     const now = new Date();
-    return new Map(getRecentArchiveItems(items, now).map((puzzle) => [
-      puzzle.slug,
-      countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds, now),
-    ]));
+    return getIncompletePuzzleFieldCounts(getRecentArchiveItems(items, now), savedPuzzles, pokemon, ownedPokemonKeyIds, now);
   }, [items, ownedPokemonKeyIds, pokemon, progressStatus, savedPuzzles]);
 
   const filteredItems = useMemo(() => {
