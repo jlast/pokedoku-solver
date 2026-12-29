@@ -242,6 +242,20 @@ describe('buildPersonalizedRemainingGroupScoreMap', () => {
 });
 
 describe('buildSuggestedCells', () => {
+  it('reserves saved picks and their squares even after the Pokédex is reset', () => {
+    const litwick = { ...createPokemon(607, 'Litwick'), types: ['Fire', 'Ghost'], region: ['Unova'] } satisfies Pokemon;
+    const growlithe = { ...createPokemon(58, 'Growlithe'), region: ['Kanto'] } satisfies Pokemon;
+    const { cells } = buildSuggestedCells(
+      [litwick, growlithe],
+      [{ category: 'type', value: 'Fire' }, { category: 'type', value: 'Ghost' }],
+      [{ category: 'region', value: 'Kanto' }, { category: 'region', value: 'Unova' }],
+      undefined,
+      [[null, null], [null, 607]],
+    );
+
+    expect(cells).toEqual([[growlithe, null], [null, null]]);
+  });
+
   it('prefers the candidate with the highest minimal remaining group score', () => {
     const alpha = {
       ...createPokemon(1, 'Alpha'),

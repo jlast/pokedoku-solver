@@ -173,6 +173,14 @@ describe('showInIncompleteOverview', () => {
 });
 
 describe('countIncompletePuzzleFields', () => {
+  it('keeps already confirmed Pokémon out of the open fields after a prestige', () => {
+    const board = { ...puzzle, colConstraints: [puzzle.colConstraints[0], puzzle.colConstraints[0]] };
+    const talonflame = { id: 663, name: 'Talonflame', types: ['Fire', 'Flying'] } satisfies Pokemon;
+
+    expect(countIncompletePuzzleFields(board, savedPuzzle, pokemon, new Set())).toBe(0);
+    expect(countIncompletePuzzleFields(board, savedPuzzle, [...pokemon, talonflame], new Set())).toBe(1);
+  });
+
   it('counts unconfirmed fields with unowned matching Pokémon for started puzzles', () => {
     expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set())).toBe(1);
   });

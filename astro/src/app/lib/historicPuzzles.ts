@@ -2,7 +2,7 @@ import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { matchesConstraint } from '../../../../lib/shared/filters';
 import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
-import { getUnownedPokemon } from './pokemonGrid';
+import { getUnownedPokemon, getPokemonKeyId } from './pokemonGrid';
 import { getLatestPokedokuRolloverTimestamp } from './userDexSync';
 
 export function getHistoricArchiveResultsState(
@@ -29,13 +29,13 @@ export function isTodaysArchivePuzzle(puzzle: Pick<ArchivePuzzle, 'date'>, now =
   return puzzle.date === getPokedokuDate(now);
 }
 
-function getConfirmedCells(puzzle: ArchivePuzzle, savedPuzzle: UserPuzzlePayload | undefined): Set<string> {
-  return new Set((savedPuzzle?.answers ?? [])
+function getConfirmedCells(puzzle: ArchivePuzzle, savedPuzzle: UserPuzzlePayload | undefined): Map<string, number> {
+  return new Map((savedPuzzle?.answers ?? [])
     .filter(({ row, col }) => (
       row >= 0 && row < puzzle.rowConstraints.length
       && col >= 0 && col < puzzle.colConstraints.length
     ))
-    .map(({ row, col }) => `${row}-${col}`));
+    .map(({ row, col, pokemonKeyId }) => [`${row}-${col}`, pokemonKeyId] as const));
 }
 
 export function showInIncompleteOverview(
@@ -73,7 +73,9 @@ export function countIncompletePuzzleFields(
   const confirmedCells = getConfirmedCells(puzzle, savedPuzzle);
   if (confirmedCells.size === 0 && !isBonusDay && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
 
-  const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
+  const confirmedPokemonKeyIds = new Set(confirmedCells.values());
+  const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds)
+    .filter((entry) => !confirmedPokemonKeyIds.has(getPokemonKeyId(entry)));
   return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
     total + puzzle.colConstraints.filter((colConstraint, col) => (
       !confirmedCells.has(`${row}-${col}`)
