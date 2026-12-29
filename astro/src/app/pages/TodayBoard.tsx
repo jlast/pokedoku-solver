@@ -4,6 +4,7 @@ import { getRemoteUserPuzzle, putRemoteUserPuzzle, type UserDexPayload, type Use
 import { trackEvent } from '../../../../lib/browser/analytics';
 import { matchesConstraint, type Constraint } from '../../../../lib/shared/filters';
 import { getPuzzleArchiveSlug } from '../../lib/puzzleArchive';
+import { getUnlockablePrestigeLevel, PRESTIGE_UNLOCK_SECTION_ID } from '../../lib/prestigeLevels';
 import { Grid } from '../components/Grid';
 import { SuggestionsPanel } from '../components/SuggestionsPanel';
 import { TodayBoardSuggestions } from '../components/TodayBoardSuggestions';
@@ -11,6 +12,7 @@ import { PokedexFilterPanel } from '../components/PokedexFilterPanel';
 import { ConfirmPicksButton } from '../components/ConfirmPicksButton';
 import { ExpiringPuzzleLinks } from '../components/ExpiringPuzzleLinks';
 import { PokedexPromoCard } from '../components/PokedexPromoCard';
+import { PokeballIcon } from '../components/shared/PokeballIcon';
 import { ActionButton } from '../components/shared/ActionButton';
 import { ActionLink } from '../components/shared/ActionLink';
 import { getLoginPageHref, getSessionUserProfile, getValidSessionIdToken } from '../../lib/cognitoAuth';
@@ -137,6 +139,7 @@ export function TodayBoard({
   highlightSingleNewPick = compact,
   returnToTodayAfterLogin = false,
   showExpiringPuzzleLinks = false,
+  showPrestigeLink = false,
   sharedUserDex,
   onPuzzleSaved,
 }: {
@@ -146,6 +149,7 @@ export function TodayBoard({
   highlightSingleNewPick?: boolean;
   returnToTodayAfterLogin?: boolean;
   showExpiringPuzzleLinks?: boolean;
+  showPrestigeLink?: boolean;
   sharedUserDex?: SharedBoardUserDex;
   onPuzzleSaved?: (puzzle: UserPuzzlePayload) => void;
 }) {
@@ -206,7 +210,9 @@ export function TodayBoard({
     if (!isLoggedIn) return;
 
     let isCancelled = false;
-    void (async () => {
+    let loadAttempt = 0;
+    async function loadPuzzleProgress() {
+      const currentAttempt = ++loadAttempt;
       try {
         const token = await getValidSessionIdToken();
         const apiBaseUrl = getApiBaseUrl();
@@ -216,7 +222,7 @@ export function TodayBoard({
           loadPokedexSettingsState(token, apiBaseUrl, !hasSharedUserDex),
           getRemoteUserPuzzle({ token, apiBaseUrl, puzzleKey }),
         ]);
-        if (isCancelled) return;
+        if (isCancelled || currentAttempt !== loadAttempt) return;
 
         if (pokedexSettingsResult.status === 'fulfilled') {
           const { userDex, myPokedexFilter, spoilerModeEnabled, collapsePokedexAnswerFilters } = pokedexSettingsResult.value;
@@ -251,14 +257,25 @@ export function TodayBoard({
           setConfirmationError('Could not load puzzle progress.');
         }
       } catch {
-        if (!isCancelled) setConfirmationError('Could not load puzzle progress.');
+        if (!isCancelled && currentAttempt === loadAttempt) setConfirmationError('Could not load puzzle progress.');
       }
-    })();
+    }
+
+    function recheckPrestigeOnRestore(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      setLocalUserDex(null);
+      setUndoConfirmation(null);
+      void loadPuzzleProgress();
+    }
+
+    void loadPuzzleProgress();
+    if (showPrestigeLink) window.addEventListener('pageshow', recheckPrestigeOnRestore);
 
     return () => {
       isCancelled = true;
+      if (showPrestigeLink) window.removeEventListener('pageshow', recheckPrestigeOnRestore);
     };
-  }, [gridSize, hasSharedUserDex, isLoggedIn, puzzleKey]);
+  }, [gridSize, hasSharedUserDex, isLoggedIn, puzzleKey, showPrestigeLink]);
 
   const pokemonPool = useMemo(() => {
     if (!showMissingOnly) return pokemon;
@@ -777,6 +794,9 @@ export function TodayBoard({
   }, [grid.selectedCell, revealStates, spoilerModeEnabled]);
 
   const hasSavedAnswers = countSavedAnswers(savedAnswerKeyIds) > 0;
+  const availablePrestige = showPrestigeLink && isLoggedIn && remoteUserDex && pendingDexWrites === 0
+    ? getUnlockablePrestigeLevel(remoteUserDex.unlockedPrestigeLevelIndex, caughtSet.size, pokemon.length)
+    : null;
 
   if (loading) {
     return <div className={`${compact ? 'min-h-48' : 'min-h-screen'} p-5 text-center`}><p>Loading Pokemon data...</p></div>;
@@ -792,6 +812,16 @@ export function TodayBoard({
 
   return (
       <div className="flex flex-col items-center">
+       {availablePrestige ? (
+         <ActionLink
+           href={`${import.meta.env.BASE_URL}user/pokedex/#${PRESTIGE_UNLOCK_SECTION_ID}`}
+           className="mb-3 min-h-11 no-underline"
+           onClick={() => trackEvent('ui_click', { page_name: 'today', location: 'pokedex_filters', source: 'link', target: 'prestige_unlock', value: availablePrestige.id })}
+         >
+           <PokeballIcon tone={availablePrestige.tone} className="h-5 w-5 shrink-0" />
+           Prestige available · {availablePrestige.label}
+         </ActionLink>
+       ) : null}
        {compact ? null : isLoggedIn ? (
          <PokedexFilterPanel
            showMissingOnly={showMissingOnly}

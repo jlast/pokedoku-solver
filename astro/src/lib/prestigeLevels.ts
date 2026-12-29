@@ -7,6 +7,8 @@ export interface PrestigeLevel {
   description: string;
 }
 
+export const PRESTIGE_UNLOCK_SECTION_ID = "prestige";
+
 export const PRESTIGE_LEVELS: PrestigeLevel[] = [
   {
     id: "pokeball",
@@ -65,3 +67,12 @@ export const PRESTIGE_LEVELS: PrestigeLevel[] = [
     description: "3x shiny odds multiplier.",
   },
 ];
+
+export function getUnlockablePrestigeLevel(
+  currentLevelIndex: number,
+  caughtCount: number,
+  totalCount: number,
+): PrestigeLevel | null {
+  if (!PRESTIGE_LEVELS[currentLevelIndex] || totalCount <= 0 || caughtCount !== totalCount) return null;
+  return PRESTIGE_LEVELS[currentLevelIndex + 1] ?? null;
+}
