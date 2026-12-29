@@ -220,7 +220,6 @@ export function buildSuggestedCells(
   rowConstraints: (Constraint | null)[],
   colConstraints: (Constraint | null)[],
   personalizedRemainingGroupScoreByKeyId?: Map<number, number>,
-  savedAnswerKeyIds?: (number | null)[][],
 ): { cells: (Pokemon | null)[][]; suggestedKeys: (string | null)[][] } {
   const gridSize = rowConstraints.length;
   const candidatesByCell: Pokemon[][][] = Array.from({ length: gridSize }, () =>
@@ -229,8 +228,6 @@ export function buildSuggestedCells(
 
   for (let row = 0; row < gridSize; row++) {
     for (let col = 0; col < gridSize; col++) {
-      if (typeof savedAnswerKeyIds?.[row]?.[col] === 'number') continue;
-
       candidatesByCell[row][col] = pokemon
         .filter((entry) => matchesConstraint(entry, rowConstraints[row]) && matchesConstraint(entry, colConstraints[col]))
         .sort((a, b) => {
@@ -242,8 +239,7 @@ export function buildSuggestedCells(
     }
   }
 
-  const savedPokemonKeyIds = savedAnswerKeyIds?.flat().filter((keyId) => keyId !== null);
-  const suggestedCells = assignSuggestedCellsFromCandidates(candidatesByCell, savedPokemonKeyIds, false);
+  const suggestedCells = assignSuggestedCellsFromCandidates(candidatesByCell, [], false);
 
   return {
     cells: suggestedCells,

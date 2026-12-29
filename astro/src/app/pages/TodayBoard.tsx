@@ -192,12 +192,6 @@ export function TodayBoard({
   const pendingPuzzleSave = useRef<Promise<UserPuzzlePayload | null> | null>(null);
   const bulkPickSaveInProgress = useRef(false);
   const puzzleKey = getPuzzleArchiveSlug(puzzle);
-  const savedPicks = useMemo(() => toSavedAnswers(savedAnswerKeyIds), [savedAnswerKeyIds]);
-  const savedPokemonKeyIds = useMemo(() => new Set(savedPicks.map(({ pokemonKeyId }) => pokemonKeyId)), [savedPicks]);
-  const revealStatesWithSavedPicks = useMemo(() => ({
-    ...revealStates,
-    ...Object.fromEntries(savedPicks.map(({ row, col }) => [getCellKey(row, col), 'revealed'] as const)),
-  }), [revealStates, savedPicks]);
 
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}data/pokemon.json`)
@@ -288,10 +282,6 @@ export function TodayBoard({
     if (hasSharedUserDex && !remoteUserDex) return [];
     return getUnownedPokemon(pokemon, caughtSet);
   }, [caughtSet, hasSharedUserDex, pokemon, remoteUserDex, showMissingOnly]);
-  const availablePokemonPool = useMemo(
-    () => getUnownedPokemon(pokemonPool, savedPokemonKeyIds),
-    [pokemonPool, savedPokemonKeyIds],
-  );
 
   const personalizedRemainingGroupScoreByKeyId = useMemo(() => {
     if (!isLoggedIn || !showMissingOnly || pokemon.length === 0 || pokemonPool.length === 0) {
@@ -313,7 +303,6 @@ export function TodayBoard({
         puzzle.rowConstraints,
         puzzle.colConstraints,
         personalizedRemainingGroupScoreByKeyId,
-        savedAnswerKeyIds,
       )
       : { cells: createEmptyPokemonGrid(gridSize), suggestedKeys: createEmptyKeyGrid(gridSize) };
     const baseCells = hasClearedCells ? createEmptyPokemonGrid(gridSize) : cells;
@@ -376,7 +365,7 @@ export function TodayBoard({
           continue;
         }
 
-        result[row][col] = availablePokemonPool.filter((entry) => {
+        result[row][col] = pokemonPool.filter((entry) => {
           if (!matchesConstraint(entry, grid.rowConstraints[row])) return false;
           if (!matchesConstraint(entry, grid.colConstraints[col])) return false;
           return true;
@@ -385,7 +374,7 @@ export function TodayBoard({
     }
 
     return result;
-  }, [availablePokemonPool, grid, gridSize]);
+  }, [grid, gridSize, pokemonPool]);
 
   const fallbackOwnedCells = useMemo(() => {
     if (!isLoggedIn || !showMissingOnly || caughtSet.size === 0) return createEmptyPokemonGrid(gridSize);
@@ -405,35 +394,34 @@ export function TodayBoard({
 
     for (let row = 0; row < gridSize; row++) {
       for (let col = 0; col < gridSize; col++) {
-        result[row][col] = availablePokemonPool.filter(
+        result[row][col] = pokemonPool.filter(
           (entry) => matchesConstraint(entry, grid.rowConstraints[row]) && matchesConstraint(entry, grid.colConstraints[col]),
         ).length;
       }
     }
 
     return result;
-  }, [availablePokemonPool, grid.colConstraints, grid.rowConstraints, gridSize]);
+  }, [grid.colConstraints, grid.rowConstraints, gridSize, pokemonPool]);
 
   const totalSwapOptionCounts = useMemo(() => {
     if (hasSharedUserDex) return undefined;
 
     const result: number[][] = Array.from({ length: gridSize }, () => Array.from({ length: gridSize }, () => 0));
-    const availablePokemon = getUnownedPokemon(pokemon, savedPokemonKeyIds);
 
     for (let row = 0; row < gridSize; row++) {
       for (let col = 0; col < gridSize; col++) {
-        result[row][col] = availablePokemon.filter(
+        result[row][col] = pokemon.filter(
           (entry) => matchesConstraint(entry, grid.rowConstraints[row]) && matchesConstraint(entry, grid.colConstraints[col]),
         ).length;
       }
     }
 
     return result;
-  }, [grid.colConstraints, grid.rowConstraints, gridSize, hasSharedUserDex, pokemon, savedPokemonKeyIds]);
+  }, [grid.colConstraints, grid.rowConstraints, gridSize, hasSharedUserDex, pokemon]);
 
   function handleCellClick(row: number, col: number, anchorElement?: HTMLDivElement | null) {
     const cellKey = getCellKey(row, col);
-    const revealState = revealStatesWithSavedPicks[cellKey] ?? 'revealed';
+    const revealState = revealStates[cellKey] ?? 'revealed';
     const hasHiddenAnswer = spoilerModeEnabled && revealState !== 'revealed' && Boolean(grid.cells[row][col] ?? fallbackOwnedCells[row][col]);
 
     setGrid((prev) => ({ ...prev, selectedCell: [row, col] }));
@@ -772,13 +760,10 @@ export function TodayBoard({
   const selectedCellPossible = useMemo(() => {
     if (!grid.selectedCell) return [];
     const [row, col] = grid.selectedCell;
-    const currentSavedKeyId = savedAnswerKeyIds[row][col];
-    return pokemon.filter((entry) => {
-      const keyId = getPokemonKeyId(entry);
-      if (keyId !== currentSavedKeyId && savedPokemonKeyIds.has(keyId)) return false;
-      return matchesConstraint(entry, grid.rowConstraints[row]) && matchesConstraint(entry, grid.colConstraints[col]);
-    });
-  }, [grid.colConstraints, grid.rowConstraints, grid.selectedCell, pokemon, savedAnswerKeyIds, savedPokemonKeyIds]);
+    return pokemon.filter(
+      (entry) => matchesConstraint(entry, grid.rowConstraints[row]) && matchesConstraint(entry, grid.colConstraints[col]),
+    );
+  }, [grid.colConstraints, grid.rowConstraints, grid.selectedCell, pokemon]);
 
   const selectedCellDisplayPokemon = useMemo(() => {
     if (!grid.selectedCell) return null;
@@ -805,10 +790,10 @@ export function TodayBoard({
     if (!grid.selectedCell) return false;
     if (!spoilerModeEnabled) return true;
     const [row, col] = grid.selectedCell;
-    return (revealStatesWithSavedPicks[getCellKey(row, col)] ?? 'revealed') === 'revealed';
-  }, [grid.selectedCell, revealStatesWithSavedPicks, spoilerModeEnabled]);
+    return (revealStates[getCellKey(row, col)] ?? 'revealed') === 'revealed';
+  }, [grid.selectedCell, revealStates, spoilerModeEnabled]);
 
-  const hasSavedAnswers = savedPicks.length > 0;
+  const hasSavedAnswers = countSavedAnswers(savedAnswerKeyIds) > 0;
   const availablePrestige = showPrestigeLink && isLoggedIn && remoteUserDex && pendingDexWrites === 0
     ? getUnlockablePrestigeLevel(remoteUserDex.unlockedPrestigeLevelIndex, caughtSet.size, pokemon.length)
     : null;
@@ -944,7 +929,7 @@ export function TodayBoard({
           singularHintCountLabel={showMissingOnly ? 'new entry' : 'valid answer'}
           pluralHintCountLabel={showMissingOnly ? 'new entries' : 'valid answers'}
           spoilerModeEnabled={spoilerModeEnabled}
-          revealStates={revealStatesWithSavedPicks}
+          revealStates={revealStates}
           onCellClick={handleCellClick}
           onSwapClick={handleCellClick}
           onAdvanceReveal={advanceReveal}

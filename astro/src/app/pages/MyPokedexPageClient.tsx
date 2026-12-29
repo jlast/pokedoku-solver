@@ -394,7 +394,7 @@ export function MyPokedexPageClient() {
               <h2 id="prestige-unlock-heading" className="m-0 text-sm font-semibold text-amber-900 [html[data-theme='dark']_&]:text-amber-100">Prestige Unlock</h2>
               <p className="m-0 mt-1 text-xs text-amber-800 [html[data-theme='dark']_&]:text-amber-200">
                 {nextPrestigeLevel
-                  ? `${remainingCount} Pokémon remaining to unlock ${nextPrestigeLevel.label}. Prestige keeps your shinies and saved puzzle picks, and resets your other catches.`
+                  ? `${remainingCount} Pokémon remaining to unlock ${nextPrestigeLevel.label}. Prestige keeps your shinies and resets your other catches.`
                   : "All prestige levels unlocked."}
               </p>
             </div>
