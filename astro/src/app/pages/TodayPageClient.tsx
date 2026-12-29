@@ -117,6 +117,7 @@ export function TodayPageClient() {
         highlightSingleNewPick
         returnToTodayAfterLogin
         showExpiringPuzzleLinks
+        showPrestigeLink
       />
     </>
   );

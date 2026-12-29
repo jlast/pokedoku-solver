@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Pokemon } from "@pokedoku-helper/shared-types";
 import { getSessionUserProfile, getValidSessionIdToken } from "../../lib/cognitoAuth";
-import { PRESTIGE_LEVELS } from "../../lib/prestigeLevels";
+import { getUnlockablePrestigeLevel, PRESTIGE_LEVELS, PRESTIGE_UNLOCK_SECTION_ID } from "../../lib/prestigeLevels";
 import { PokeballIcon } from "../components/shared/PokeballIcon";
 import {
   getRemoteUserDex,
@@ -131,6 +131,14 @@ export function MyPokedexPageClient() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isLoading && window.location.hash === `#${PRESTIGE_UNLOCK_SECTION_ID}`) {
+      const unlockSection = document.getElementById(PRESTIGE_UNLOCK_SECTION_ID);
+      unlockSection?.scrollIntoView();
+      unlockSection?.focus({ preventScroll: true });
+    }
+  }, [isLoading]);
+
   const caughtCount = caughtSet.size;
   const totalCount = pokemon.length;
   const selectedPrestigeLevel =
@@ -144,7 +152,7 @@ export function MyPokedexPageClient() {
   const remainingCount = Math.max(0, totalCount - displayedCaughtCount);
   const completionRate = totalCount > 0 ? (displayedCaughtCount / totalCount) * 100 : 0;
   const nextPrestigeLevel = PRESTIGE_LEVELS[unlockedPrestigeLevelIndex + 1] ?? null;
-  const canUnlockNextPrestige = Boolean(nextPrestigeLevel) && totalCount > 0 && caughtCount === totalCount;
+  const canUnlockNextPrestige = Boolean(getUnlockablePrestigeLevel(unlockedPrestigeLevelIndex, caughtCount, totalCount));
   const unlockProgressPercent = totalCount > 0 ? Math.max(0, Math.min(100, (caughtCount / totalCount) * 100)) : 0;
 
   const filteredPokemon = useMemo(() => {
@@ -390,10 +398,10 @@ export function MyPokedexPageClient() {
           </div>
         </div>
 
-        <div className="relative z-10 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 [html[data-theme='dark']_&]:border-amber-800/60 [html[data-theme='dark']_&]:bg-amber-900/40">
+        <section id={PRESTIGE_UNLOCK_SECTION_ID} aria-labelledby="prestige-unlock-heading" tabIndex={-1} className="relative z-10 mt-4 scroll-mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 [html[data-theme='dark']_&]:border-amber-800/60 [html[data-theme='dark']_&]:bg-amber-900/40">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="m-0 text-sm font-semibold text-amber-900 [html[data-theme='dark']_&]:text-amber-100">Prestige Unlock</p>
+              <h2 id="prestige-unlock-heading" className="m-0 text-sm font-semibold text-amber-900 [html[data-theme='dark']_&]:text-amber-100">Prestige Unlock</h2>
               <p className="m-0 mt-1 text-xs text-amber-800 [html[data-theme='dark']_&]:text-amber-200">
                 {nextPrestigeLevel
                   ? `${remainingCount} Pokemon remaining to unlock ${nextPrestigeLevel.label}. Unlocking resets your progress.`
@@ -428,7 +436,7 @@ export function MyPokedexPageClient() {
               </span>
             </button>
           </div>
-        </div>
+        </section>
 
         <div className="relative z-10 mt-4 flex flex-col gap-3 sm:flex-row">
           <div className="relative w-full">
