@@ -1,7 +1,7 @@
 import type { Pokemon } from '@pokedoku-helper/shared-types';
 import type { UserPuzzlePayload } from '@pokedoku-helper/user-api-client';
 import { matchesConstraint } from '../../../../lib/shared/filters';
-import { isBonusPuzzle, type ArchivePuzzle } from '../../lib/puzzleArchive';
+import type { ArchivePuzzle } from '../../lib/puzzleArchive';
 import { getUnownedPokemon } from './pokemonGrid';
 import { getLatestPokedokuRolloverTimestamp } from './userDexSync';
 
@@ -67,12 +67,8 @@ export function countIncompletePuzzleFields(
   savedPuzzle: UserPuzzlePayload | undefined,
   pokemon: Pokemon[],
   ownedPokemonKeyIds: Set<number>,
-  now = new Date(),
-  isBonusDay = false,
 ): number {
   const confirmedCells = getConfirmedCells(puzzle, savedPuzzle);
-  if (confirmedCells.size === 0 && !isBonusDay && !isBonusPuzzle(puzzle) && !isTodaysArchivePuzzle(puzzle, now)) return 0;
-
   const availablePokemon = getUnownedPokemon(pokemon, ownedPokemonKeyIds);
   return puzzle.rowConstraints.reduce((total, rowConstraint, row) => (
     total + puzzle.colConstraints.filter((colConstraint, col) => (
@@ -87,12 +83,10 @@ export function getIncompletePuzzleFieldCounts(
   savedPuzzles: ReadonlyMap<string, UserPuzzlePayload>,
   pokemon: Pokemon[],
   ownedPokemonKeyIds: Set<number>,
-  now: Date,
 ): Map<string, number> {
-  const bonusDates = new Set(items.filter(isBonusPuzzle).map(({ date }) => date));
   return new Map(items.map((puzzle) => [
     puzzle.slug,
-    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds, now, bonusDates.has(puzzle.date)),
+    countIncompletePuzzleFields(puzzle, savedPuzzles.get(puzzle.slug), pokemon, ownedPokemonKeyIds),
   ]));
 }
 
@@ -106,6 +100,6 @@ export function getExpiringPuzzlesWithAvailablePicks(
   // Recording a shiny also records the regular entry for that form.
   const collectedForms = new Set(shinyPokemonKeyIds);
   const expiringItems = getExpiringArchiveItems(items, now);
-  const fieldCounts = getIncompletePuzzleFieldCounts(expiringItems, savedPuzzles, pokemon, collectedForms, now);
+  const fieldCounts = getIncompletePuzzleFieldCounts(expiringItems, savedPuzzles, pokemon, collectedForms);
   return expiringItems.filter(({ slug }) => (fieldCounts.get(slug) ?? 0) > 0);
 }

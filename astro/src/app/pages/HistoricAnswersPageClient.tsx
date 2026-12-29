@@ -200,8 +200,7 @@ export function HistoricAnswersPageClient() {
 
   const incompleteFieldCounts = useMemo(() => {
     if (progressStatus !== "ready") return new Map<string, number>();
-    const now = new Date();
-    return getIncompletePuzzleFieldCounts(getRecentArchiveItems(items, now), savedPuzzles, pokemon, ownedPokemonKeyIds, now);
+    return getIncompletePuzzleFieldCounts(getRecentArchiveItems(items), savedPuzzles, pokemon, ownedPokemonKeyIds);
   }, [items, ownedPokemonKeyIds, pokemon, progressStatus, savedPuzzles]);
 
   const filteredItems = useMemo(() => {

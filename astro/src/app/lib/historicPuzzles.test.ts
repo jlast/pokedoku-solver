@@ -91,13 +91,18 @@ describe('getExpiringPuzzlesWithAvailablePicks', () => {
   const savedPuzzles = new Map([[puzzle.slug, savedPuzzle]]);
 
   it('keeps an expiring board with a shiny available when every regular option is owned', () => {
-    expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set([6, 1000721]), now)).toBe(0);
+    expect(countIncompletePuzzleFields(puzzle, savedPuzzle, pokemon, new Set([6, 1000721]))).toBe(0);
     expect(getExpiringPuzzlesWithAvailablePicks([puzzle], savedPuzzles, pokemon, [6], now)).toEqual([puzzle]);
   });
 
   it('includes both expiring boards on a bonus day with available shinies', () => {
     const bonus = { ...puzzle, type: 'BONUS', slug: `${puzzle.date}-bonus` };
     expect(getExpiringPuzzlesWithAvailablePicks([puzzle, bonus], new Map(), pokemon, [6], now)).toEqual([puzzle, bonus]);
+  });
+
+  it('includes an unstarted daily board on its final day when a shiny is available', () => {
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], new Map(), pokemon, [6], now)).toEqual([puzzle]);
+    expect(getExpiringPuzzlesWithAvailablePicks([puzzle], new Map(), pokemon, [6, 1000721], now)).toEqual([]);
   });
 
   it('skips boards where every option in the open fields is already owned as a shiny', () => {
@@ -129,14 +134,14 @@ describe('getArchiveItemsForView', () => {
     expect(getArchiveItemsForView(items, true, now)).toEqual([puzzle, recentBonus]);
   });
 
-  it('keeps boards at the date boundary when they have new picks and hides them once every option is owned', () => {
+  it('includes unstarted daily boards through the date boundary when they have new picks', () => {
     const now = new Date('2026-12-27T06:00:00Z');
     const currentBoard = { ...puzzle, date: '2026-12-27', slug: '2026-12-27' };
     const novemberBoard = { ...puzzle, date: '2026-11-27', slug: '2026-11-27' };
-    const savedByKey = new Map([[novemberBoard.slug, { ...savedPuzzle, puzzleKey: novemberBoard.slug }]]);
-    const recentBoards = getArchiveItemsForView([currentBoard, novemberBoard], true, now);
+    const expiredBoard = { ...puzzle, date: '2026-11-26', slug: '2026-11-26' };
+    const recentBoards = getArchiveItemsForView([currentBoard, novemberBoard, expiredBoard], true, now);
     const listIncompleteBoards = (owned: Set<number>) => recentBoards.filter((entry) => {
-      const fieldsWithNewPokemon = countIncompletePuzzleFields(entry, savedByKey.get(entry.slug), pokemon, owned, now);
+      const fieldsWithNewPokemon = countIncompletePuzzleFields(entry, undefined, pokemon, owned);
       return showInIncompleteOverview(entry, fieldsWithNewPokemon, true, now);
     });
 
@@ -152,7 +157,7 @@ describe('getArchiveItemsForView', () => {
   it('detects an incomplete bonus board using its own saved picks', () => {
     const savedByKey = new Map([[recentBonus.slug, { ...savedPuzzle, puzzleKey: recentBonus.slug }]]);
     const counts = getIncompletePuzzleFieldCounts(
-      [puzzle, recentBonus], savedByKey, pokemon, new Set(), new Date('2026-11-27T12:00:00Z'),
+      [puzzle, recentBonus], savedByKey, pokemon, new Set(),
     );
     expect(counts.get(puzzle.slug)).toBe(2);
     expect(counts.get(recentBonus.slug)).toBe(1);
@@ -196,17 +201,17 @@ describe('countIncompletePuzzleFields', () => {
     }, pokemon, new Set())).toBe(0);
   });
 
-  it('does not flag unstarted puzzles or puzzles whose picks were cleared', () => {
-    const now = new Date('2026-11-27T12:00:00Z');
-    expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set(), now)).toBe(0);
-    expect(countIncompletePuzzleFields(puzzle, { ...savedPuzzle, answers: [] }, pokemon, new Set(), now)).toBe(0);
+  it('counts all available fields when a daily puzzle has no saved answers', () => {
+    expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set())).toBe(2);
+    expect(countIncompletePuzzleFields(puzzle, { ...savedPuzzle, answers: [] }, pokemon, new Set([6]))).toBe(1);
+    expect(countIncompletePuzzleFields(puzzle, undefined, pokemon, new Set([6, 1000721]))).toBe(0);
   });
 
   it('includes both unstarted recent boards on a bonus day when they have new Pokémon', () => {
     const bonusPuzzle = { ...puzzle, type: 'BONUS', bonus: true, slug: `${puzzle.date}-bonus` };
     const now = new Date('2026-11-27T12:00:00Z');
     const boards = getArchiveItemsForView([puzzle, bonusPuzzle], true, now);
-    const counts = getIncompletePuzzleFieldCounts(boards, new Map(), pokemon, new Set(), now);
+    const counts = getIncompletePuzzleFieldCounts(boards, new Map(), pokemon, new Set());
     expect(boards.filter((entry) => showInIncompleteOverview(entry, counts.get(entry.slug) ?? 0, true, now)))
       .toEqual([puzzle, bonusPuzzle]);
   });
