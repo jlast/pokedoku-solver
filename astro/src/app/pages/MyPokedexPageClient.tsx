@@ -46,6 +46,7 @@ function getPrestigeSectionAuroraClass(tone: string): string {
 
 export function MyPokedexPageClient() {
   const temporaryVisibleTimeoutsRef = useRef<Map<number, number>>(new Map());
+  const pendingDexSave = useRef(Promise.resolve(true));
   const profile = typeof window === "undefined" ? null : getSessionUserProfile();
   const isSignedIn = Boolean(profile);
   const [pokemon, setPokemon] = useState<Pokemon[]>([]);
@@ -57,6 +58,8 @@ export function MyPokedexPageClient() {
   const [selectedPrestigeLevelId, setSelectedPrestigeLevelId] = useState(PRESTIGE_LEVELS[0]?.id ?? "pokeball");
   const [unlockedPrestigeLevelIndex, setUnlockedPrestigeLevelIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [isUnlockingPrestige, setIsUnlockingPrestige] = useState(false);
+  const [prestigeSaveFailed, setPrestigeSaveFailed] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_RENDER_COUNT);
 
   useEffect(() => {
@@ -221,39 +224,56 @@ export function MyPokedexPageClient() {
     temporaryVisibleTimeoutsRef.current.set(pokemonKeyId, timeoutId);
   }
 
-  function unlockNextPrestigeLevel() {
-    if (!nextPrestigeLevel || !canUnlockNextPrestige) return;
-
-    const nextIndex = unlockedPrestigeLevelIndex + 1;
-    resetVisiblePokemon();
-    setUnlockedPrestigeLevelIndex(nextIndex);
-
-    const resetCaughtSet = new Set<number>();
-    const resetShinySet = new Set<number>();
-    setCaughtSet(resetCaughtSet);
-    setShinySet(resetShinySet);
-
-    setSelectedPrestigeLevelId(nextPrestigeLevel.id);
-
-    void (async () => {
+  function savePokedexProgress(
+    caughtPokemon: ReadonlySet<number>,
+    shinyPokemon: ReadonlySet<number>,
+    prestigeLevelIndex: number,
+  ) {
+    const save = pendingDexSave.current.then(async () => {
       const token = await getValidSessionIdToken();
       const apiBaseUrl = getApiBaseUrl();
-      if (token && apiBaseUrl) {
-        await patchRemoteUserDex({
-          token,
-          apiBaseUrl,
-          payload: {
-            caughtPokemonKeyIds: [],
-            shinyPokemonKeyIds: [],
-            unlockedPrestigeLevelIndex: nextIndex,
-            updatedAt: new Date().toISOString(),
-          },
-        });
-      }
-    })();
+      if (!token || !apiBaseUrl) return false;
+
+      return patchRemoteUserDex({
+        token,
+        apiBaseUrl,
+        payload: {
+          caughtPokemonKeyIds: Array.from(caughtPokemon).sort((a, b) => a - b),
+          shinyPokemonKeyIds: Array.from(shinyPokemon).sort((a, b) => a - b),
+          unlockedPrestigeLevelIndex: prestigeLevelIndex,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    }).catch(() => false);
+
+    pendingDexSave.current = save;
+    return save;
   }
 
-  async function toggleCaught(pokemonKeyId: number) {
+  async function unlockNextPrestigeLevel() {
+    if (!nextPrestigeLevel || !canUnlockNextPrestige || isUnlockingPrestige) return;
+
+    const nextIndex = unlockedPrestigeLevelIndex + 1;
+    const retainedShinies = new Set(shinySet);
+    setIsUnlockingPrestige(true);
+    setPrestigeSaveFailed(false);
+
+    const didSave = await savePokedexProgress(retainedShinies, retainedShinies, nextIndex);
+    setIsUnlockingPrestige(false);
+    if (!didSave) {
+      setPrestigeSaveFailed(true);
+      return;
+    }
+
+    resetVisiblePokemon();
+    setCaughtSet(retainedShinies);
+    setUnlockedPrestigeLevelIndex(nextIndex);
+    setSelectedPrestigeLevelId(nextPrestigeLevel.id);
+  }
+
+  function toggleCaught(pokemonKeyId: number) {
+    if (isUnlockingPrestige) return;
+
     markPokemonTemporarilyVisible(pokemonKeyId);
 
     const nextSet = new Set(caughtSet);
@@ -271,25 +291,11 @@ export function MyPokedexPageClient() {
       resetVisiblePokemon();
     }
 
-    const token = await getValidSessionIdToken();
-    const apiBaseUrl = getApiBaseUrl();
-    if (!token || !apiBaseUrl) return;
-
-    await patchRemoteUserDex({
-      token,
-      apiBaseUrl,
-      payload: {
-        caughtPokemonKeyIds: Array.from(nextSet).sort((a, b) => a - b),
-        shinyPokemonKeyIds: Array.from(nextShinySet).sort((a, b) => a - b),
-        unlockedPrestigeLevelIndex,
-        updatedAt: new Date().toISOString(),
-      },
-    });
+    void savePokedexProgress(nextSet, nextShinySet, unlockedPrestigeLevelIndex);
   }
 
-
   function toggleShiny(pokemonKeyId: number) {
-    if (!caughtSet.has(pokemonKeyId)) return;
+    if (!caughtSet.has(pokemonKeyId) || isUnlockingPrestige) return;
 
     markPokemonTemporarilyVisible(pokemonKeyId);
 
@@ -301,23 +307,7 @@ export function MyPokedexPageClient() {
     }
 
     setShinySet(nextSet);
-
-    void (async () => {
-      const token = await getValidSessionIdToken();
-      const apiBaseUrl = getApiBaseUrl();
-      if (!token || !apiBaseUrl) return;
-
-      await patchRemoteUserDex({
-        token,
-        apiBaseUrl,
-        payload: {
-          caughtPokemonKeyIds: Array.from(caughtSet).sort((a, b) => a - b),
-          shinyPokemonKeyIds: Array.from(nextSet).sort((a, b) => a - b),
-          unlockedPrestigeLevelIndex,
-          updatedAt: new Date().toISOString(),
-        },
-      });
-    })();
+    void savePokedexProgress(caughtSet, nextSet, unlockedPrestigeLevelIndex);
   }
 
   if (!profile) {
@@ -404,14 +394,14 @@ export function MyPokedexPageClient() {
               <h2 id="prestige-unlock-heading" className="m-0 text-sm font-semibold text-amber-900 [html[data-theme='dark']_&]:text-amber-100">Prestige Unlock</h2>
               <p className="m-0 mt-1 text-xs text-amber-800 [html[data-theme='dark']_&]:text-amber-200">
                 {nextPrestigeLevel
-                  ? `${remainingCount} Pokemon remaining to unlock ${nextPrestigeLevel.label}. Unlocking resets your progress.`
+                  ? `${remainingCount} Pokémon remaining to unlock ${nextPrestigeLevel.label}. Prestige keeps your shinies and resets your other catches.`
                   : "All prestige levels unlocked."}
               </p>
             </div>
             <button
               type="button"
-              onClick={unlockNextPrestigeLevel}
-              disabled={!canUnlockNextPrestige}
+              onClick={() => void unlockNextPrestigeLevel()}
+              disabled={!canUnlockNextPrestige || isUnlockingPrestige}
               className={`relative h-11 shrink-0 overflow-hidden rounded-lg px-5 text-sm font-bold transition ${
                 canUnlockNextPrestige
                   ? "bg-amber-500 text-white shadow-sm hover:bg-amber-600"
@@ -432,10 +422,15 @@ export function MyPokedexPageClient() {
                     <path d="M8 11V8a4 4 0 1 1 8 0v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
                   </svg>
                 ) : null}
-                <span>{nextPrestigeLevel ? `Unlock ${nextPrestigeLevel.label}` : "All unlocked"}</span>
+                <span>{isUnlockingPrestige ? "Unlocking..." : nextPrestigeLevel ? `Unlock ${nextPrestigeLevel.label}` : "All unlocked"}</span>
               </span>
             </button>
           </div>
+          {prestigeSaveFailed ? (
+            <p role="alert" className="mb-0 mt-2 text-sm text-amber-900 [html[data-theme='dark']_&]:text-amber-100">
+              Could not save your prestige. Try again.
+            </p>
+          ) : null}
         </section>
 
         <div className="relative z-10 mt-4 flex flex-col gap-3 sm:flex-row">
@@ -488,10 +483,10 @@ export function MyPokedexPageClient() {
                   type="button"
                   onClick={() => {
                     if (!isViewingPastPrestige) {
-                      void toggleCaught(pokemonKeyId);
+                      toggleCaught(pokemonKeyId);
                     }
                   }}
-                  disabled={isViewingPastPrestige}
+                  disabled={isViewingPastPrestige || isUnlockingPrestige}
                   className={`flex h-full flex-col justify-start cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
                     isShiny ? 
                       "border-amber-300 bg-amber-50 [html[data-theme='dark']_&]:border-amber-800/60 [html[data-theme='dark']_&]:bg-amber-900/40"
@@ -542,7 +537,7 @@ export function MyPokedexPageClient() {
                             toggleShiny(pokemonKeyId);
                           }
                         }}
-                        disabled={!isCaught || isViewingPastPrestige}
+                        disabled={!isCaught || isViewingPastPrestige || isUnlockingPrestige}
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                           isShiny
                             ? "bg-amber-400 text-amber-900"
