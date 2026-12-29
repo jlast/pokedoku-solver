@@ -111,6 +111,12 @@ code {
   background: var(--code-bg);
 }
 
+@keyframes pick-border-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 @keyframes aurora-wave {
   0% {
     transform: translate3d(-30%, 0, 0) scaleX(1.05);

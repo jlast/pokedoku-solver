@@ -134,6 +134,7 @@ export function TodayBoard({
   puzzle,
   showRecommendations = true,
   compact = false,
+  highlightSingleNewPick = compact,
   returnToTodayAfterLogin = false,
   showExpiringPuzzleLinks = false,
   sharedUserDex,
@@ -142,6 +143,7 @@ export function TodayBoard({
   puzzle: TodayPuzzle;
   showRecommendations?: boolean;
   compact?: boolean;
+  highlightSingleNewPick?: boolean;
   returnToTodayAfterLogin?: boolean;
   showExpiringPuzzleLinks?: boolean;
   sharedUserDex?: SharedBoardUserDex;
@@ -893,7 +895,7 @@ export function TodayBoard({
           showSuggestedMeta
           showOwnedState={showMissingOnly}
           highlightSwapCount={showMissingOnly}
-          highlightSingleNewPick={compact && showMissingOnly}
+          highlightSingleNewPick={highlightSingleNewPick && showMissingOnly && remoteUserDex !== null}
           singularHintCountLabel={showMissingOnly ? 'new entry' : 'valid answer'}
           pluralHintCountLabel={showMissingOnly ? 'new entries' : 'valid answers'}
           spoilerModeEnabled={spoilerModeEnabled}

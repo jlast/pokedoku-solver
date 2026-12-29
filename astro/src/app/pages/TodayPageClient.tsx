@@ -114,6 +114,7 @@ export function TodayPageClient() {
       <TodayBoard
         key={`${activePuzzle.date}-${activePuzzle.type}`}
         puzzle={activePuzzle}
+        highlightSingleNewPick
         returnToTodayAfterLogin
         showExpiringPuzzleLinks
       />

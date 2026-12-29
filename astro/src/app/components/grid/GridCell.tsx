@@ -134,7 +134,9 @@ export function GridCell({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[3] rounded-[inherit] drop-shadow-[0_0_3px_rgba(167,139,250,0.5)]"
         >
-          <span className="absolute inset-0 rounded-[inherit] bg-[conic-gradient(#fb7185,#facc15,#4ade80,#38bdf8,#a78bfa,#fb7185)] p-0.5 opacity-80 [mask-image:linear-gradient(#fff,#fff),linear-gradient(#fff,#fff)] [mask-clip:content-box,border-box] [mask-composite:exclude]" />
+          <span className="absolute inset-0 overflow-hidden rounded-[inherit] p-0.5 opacity-80 [mask-image:linear-gradient(#fff,#fff),linear-gradient(#fff,#fff)] [mask-clip:content-box,border-box] [mask-composite:exclude]">
+            <span className="absolute -inset-1/2 bg-[conic-gradient(#ff9a94,#f2cf79,#95deb1,#80cced,#a39cf2,#ed9bca,#ff9a94)] motion-safe:animate-[pick-border-spin_2.2s_linear_infinite]" />
+          </span>
         </span>
       ) : null}
       {isSpoilerHidden ? (
